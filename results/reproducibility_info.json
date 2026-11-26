@@ -1,0 +1,524 @@
+{
+  "python_version": "3.14.4 (tags/v3.14.4:23116f9, Apr  7 2026, 14:10:54) [MSC v.1944 64 bit (AMD64)]",
+  "scikit_learn_version": "1.9.1",
+  "pandas_version": "3.1.1",
+  "numpy_version": "2.5.4",
+  "random_seed": 42,
+  "test_rows": 726,
+  "test_target_counts": {
+    "0": 442,
+    "1": 284
+  },
+  "dataset_summary": {
+    "dataset": "UCI Student Dropout (ID 697)",
+    "raw_rows_total": 4424,
+    "raw_target_counts": {
+      "0": 2209,
+      "1": 1421,
+      "null": 794
+    },
+    "excluded_enrolled_rows": 794,
+    "binary_rows_total": 3630,
+    "binary_target_counts": {
+      "0": 2209,
+      "1": 1421
+    },
+    "train_rows": 2904,
+    "test_rows": 726,
+    "train_target_counts": {
+      "0": 1767,
+      "1": 1137
+    },
+    "test_target_counts": {
+      "0": 442,
+      "1": 284
+    },
+    "random_seed": 42,
+    "test_size": 0.2,
+    "numeric_features": [
+      "age",
+      "overall_academic_score",
+      "latest_semester_score",
+      "score_trend",
+      "engagement_rate"
+    ],
+    "categorical_features": [
+      "gender",
+      "scholarship",
+      "parental_education",
+      "financial_stress_flag"
+    ],
+    "indicator_features": [
+      "engagement_rate__missing"
+    ],
+    "raw_feature_count": 10,
+    "encoded_feature_count": 40,
+    "encoded_feature_names": [
+      "numeric__age",
+      "numeric__overall_academic_score",
+      "numeric__latest_semester_score",
+      "numeric__score_trend",
+      "numeric__engagement_rate",
+      "numeric__missingindicator_engagement_rate",
+      "categorical__gender_0",
+      "categorical__gender_1",
+      "categorical__scholarship_0",
+      "categorical__scholarship_1",
+      "categorical__parental_education_1",
+      "categorical__parental_education_10",
+      "categorical__parental_education_11",
+      "categorical__parental_education_12",
+      "categorical__parental_education_14",
+      "categorical__parental_education_19",
+      "categorical__parental_education_2",
+      "categorical__parental_education_22",
+      "categorical__parental_education_27",
+      "categorical__parental_education_29",
+      "categorical__parental_education_3",
+      "categorical__parental_education_30",
+      "categorical__parental_education_34",
+      "categorical__parental_education_35",
+      "categorical__parental_education_36",
+      "categorical__parental_education_37",
+      "categorical__parental_education_38",
+      "categorical__parental_education_39",
+      "categorical__parental_education_4",
+      "categorical__parental_education_40",
+      "categorical__parental_education_41",
+      "categorical__parental_education_42",
+      "categorical__parental_education_43",
+      "categorical__parental_education_44",
+      "categorical__parental_education_5",
+      "categorical__parental_education_6",
+      "categorical__parental_education_9",
+      "categorical__financial_stress_flag_0",
+      "categorical__financial_stress_flag_1",
+      "indicator__engagement_rate__missing"
+    ],
+    "temporal_availability_audit": {
+      "prediction_timeframe": "End of Year 1",
+      "confirmed_available_at_end_of_year_1": [
+        "age (recorded at enrollment)",
+        "gender (recorded at enrollment)",
+        "scholarship (recorded at enrollment)",
+        "parental_education (recorded at enrollment)",
+        "overall_academic_score (mean of 1st and 2nd semester grades)",
+        "latest_semester_score (2nd semester grade)",
+        "score_trend (2nd semester grade minus 1st semester grade)",
+        "engagement_rate (2nd semester evaluation participation proxy)"
+      ],
+      "unconfirmed_timestamp_documented": [
+        "financial_stress_flag (derived from Debtor and Tuition fees up to date; UCI documentation does not specify exact intra-year update timestamp, assumed available by End of Year 1 administrative checkpoint)"
+      ],
+      "excluded_post_year_1_or_leakage": [
+        "target_original",
+        "target_binary_dropout",
+        "source"
+      ]
+    }
+  },
+  "training_metadata": {
+    "dataset": "UCI Student Dropout (Binary: Dropout=1, Graduate=0, Enrolled=excluded)",
+    "prediction_timeframe": "End of Year 1",
+    "random_seed": 42,
+    "train_rows": 2904,
+    "input_features": [
+      "age",
+      "overall_academic_score",
+      "latest_semester_score",
+      "score_trend",
+      "engagement_rate",
+      "gender",
+      "scholarship",
+      "parental_education",
+      "financial_stress_flag",
+      "engagement_rate__missing"
+    ],
+    "models": {
+      "logistic_regression": {
+        "path": "models\\logistic_regression_uci_binary.joblib",
+        "best_params": {
+          "classifier__C": 0.1,
+          "classifier__class_weight": null,
+          "classifier__solver": "lbfgs"
+        },
+        "best_cv_roc_auc": 0.905165,
+        "cv_folds": 5,
+        "cv_results": [
+          {
+            "params": {
+              "classifier__C": 0.01,
+              "classifier__class_weight": "balanced",
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.902005,
+            "std_cv_roc_auc": 0.012054
+          },
+          {
+            "params": {
+              "classifier__C": 0.01,
+              "classifier__class_weight": null,
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.90206,
+            "std_cv_roc_auc": 0.012231
+          },
+          {
+            "params": {
+              "classifier__C": 0.1,
+              "classifier__class_weight": "balanced",
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.905023,
+            "std_cv_roc_auc": 0.012339
+          },
+          {
+            "params": {
+              "classifier__C": 0.1,
+              "classifier__class_weight": null,
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.905165,
+            "std_cv_roc_auc": 0.012364
+          },
+          {
+            "params": {
+              "classifier__C": 1.0,
+              "classifier__class_weight": "balanced",
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.904902,
+            "std_cv_roc_auc": 0.012552
+          },
+          {
+            "params": {
+              "classifier__C": 1.0,
+              "classifier__class_weight": null,
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.905099,
+            "std_cv_roc_auc": 0.012817
+          },
+          {
+            "params": {
+              "classifier__C": 10.0,
+              "classifier__class_weight": "balanced",
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.904593,
+            "std_cv_roc_auc": 0.012497
+          },
+          {
+            "params": {
+              "classifier__C": 10.0,
+              "classifier__class_weight": null,
+              "classifier__solver": "lbfgs"
+            },
+            "mean_cv_roc_auc": 0.904696,
+            "std_cv_roc_auc": 0.012783
+          }
+        ]
+      },
+      "knn": {
+        "path": "models\\knn_uci_binary.joblib",
+        "best_params": {
+          "classifier__metric": "manhattan",
+          "classifier__n_neighbors": 31,
+          "classifier__weights": "uniform"
+        },
+        "best_cv_roc_auc": 0.899734,
+        "cv_folds": 5,
+        "cv_results": [
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 3,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.854339,
+            "std_cv_roc_auc": 0.011515
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 3,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.85054,
+            "std_cv_roc_auc": 0.011871
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 5,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.873182,
+            "std_cv_roc_auc": 0.009933
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 5,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.866987,
+            "std_cv_roc_auc": 0.011432
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 7,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.880849,
+            "std_cv_roc_auc": 0.009291
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 7,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.873689,
+            "std_cv_roc_auc": 0.010474
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 9,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.881471,
+            "std_cv_roc_auc": 0.010634
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 9,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.874475,
+            "std_cv_roc_auc": 0.012045
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 11,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.88507,
+            "std_cv_roc_auc": 0.009987
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 11,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.877073,
+            "std_cv_roc_auc": 0.011807
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 15,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.89062,
+            "std_cv_roc_auc": 0.011186
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 15,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.881357,
+            "std_cv_roc_auc": 0.011554
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 21,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.897009,
+            "std_cv_roc_auc": 0.007836
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 21,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.886074,
+            "std_cv_roc_auc": 0.008921
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 31,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.895363,
+            "std_cv_roc_auc": 0.011111
+          },
+          {
+            "params": {
+              "classifier__metric": "euclidean",
+              "classifier__n_neighbors": 31,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.886315,
+            "std_cv_roc_auc": 0.011166
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 3,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.856264,
+            "std_cv_roc_auc": 0.014546
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 3,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.851859,
+            "std_cv_roc_auc": 0.014495
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 5,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.876441,
+            "std_cv_roc_auc": 0.010214
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 5,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.868319,
+            "std_cv_roc_auc": 0.0118
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 7,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.884279,
+            "std_cv_roc_auc": 0.007896
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 7,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.875573,
+            "std_cv_roc_auc": 0.010933
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 9,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.886188,
+            "std_cv_roc_auc": 0.008978
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 9,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.876993,
+            "std_cv_roc_auc": 0.011792
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 11,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.891336,
+            "std_cv_roc_auc": 0.011928
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 11,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.880782,
+            "std_cv_roc_auc": 0.01396
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 15,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.895722,
+            "std_cv_roc_auc": 0.0113
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 15,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.884654,
+            "std_cv_roc_auc": 0.014152
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 21,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.898826,
+            "std_cv_roc_auc": 0.009269
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 21,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.886598,
+            "std_cv_roc_auc": 0.012235
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 31,
+              "classifier__weights": "uniform"
+            },
+            "mean_cv_roc_auc": 0.899734,
+            "std_cv_roc_auc": 0.009706
+          },
+          {
+            "params": {
+              "classifier__metric": "manhattan",
+              "classifier__n_neighbors": 31,
+              "classifier__weights": "distance"
+            },
+            "mean_cv_roc_auc": 0.889224,
+            "std_cv_roc_auc": 0.011974
+          }
+        ]
+      }
+    }
+  }
+}

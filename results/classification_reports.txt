@@ -1,0 +1,21 @@
+=== Logistic Regression ===
+              precision    recall  f1-score   support
+
+Graduate (0)       0.85      0.94      0.89       442
+ Dropout (1)       0.89      0.75      0.81       284
+
+    accuracy                           0.86       726
+   macro avg       0.87      0.84      0.85       726
+weighted avg       0.87      0.86      0.86       726
+
+
+=== KNN ===
+              precision    recall  f1-score   support
+
+Graduate (0)       0.84      0.95      0.89       442
+ Dropout (1)       0.91      0.71      0.80       284
+
+    accuracy                           0.86       726
+   macro avg       0.87      0.83      0.85       726
+weighted avg       0.87      0.86      0.86       726
+
