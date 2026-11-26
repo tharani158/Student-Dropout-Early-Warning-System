@@ -1,0 +1,111 @@
+{
+  "dataset": "Kaggle Synthetic (Secondary Experiment, Separate from UCI)",
+  "train_rows": 8000,
+  "test_rows": 2000,
+  "models": {
+    "Logistic Regression": {
+      "accuracy": 0.726,
+      "precision_dropout": 0.4503,
+      "recall_dropout": 0.741,
+      "f1_dropout": 0.5602,
+      "f1_macro": 0.6806,
+      "roc_auc": 0.7954,
+      "pr_auc": 0.5335,
+      "confusion_matrix": {
+        "tn": 1103,
+        "fp": 426,
+        "fn": 122,
+        "tp": 349,
+        "matrix": [
+          [
+            1103,
+            426
+          ],
+          [
+            122,
+            349
+          ]
+        ]
+      },
+      "class_wise": {
+        "Graduate (0)": {
+          "precision": 0.9004081632653061,
+          "recall": 0.7213865271419229,
+          "f1-score": 0.8010167029774873,
+          "support": 1529.0
+        },
+        "Dropout (1)": {
+          "precision": 0.4503225806451613,
+          "recall": 0.7409766454352441,
+          "f1-score": 0.5601926163723917,
+          "support": 471.0
+        },
+        "accuracy": 0.726,
+        "macro avg": {
+          "precision": 0.6753653719552337,
+          "recall": 0.7311815862885835,
+          "f1-score": 0.6806046596749395,
+          "support": 2000.0
+        },
+        "weighted avg": {
+          "precision": 0.7944130085582619,
+          "recall": 0.726,
+          "f1-score": 0.7443026305819873,
+          "support": 2000.0
+        }
+      }
+    },
+    "KNN": {
+      "accuracy": 0.7745,
+      "precision_dropout": 0.5362,
+      "recall_dropout": 0.3142,
+      "f1_dropout": 0.3963,
+      "f1_macro": 0.6288,
+      "roc_auc": 0.7563,
+      "pr_auc": 0.4816,
+      "confusion_matrix": {
+        "tn": 1401,
+        "fp": 128,
+        "fn": 323,
+        "tp": 148,
+        "matrix": [
+          [
+            1401,
+            128
+          ],
+          [
+            323,
+            148
+          ]
+        ]
+      },
+      "class_wise": {
+        "Graduate (0)": {
+          "precision": 0.8126450116009281,
+          "recall": 0.9162851536952257,
+          "f1-score": 0.8613587457731325,
+          "support": 1529.0
+        },
+        "Dropout (1)": {
+          "precision": 0.5362318840579711,
+          "recall": 0.31422505307855625,
+          "f1-score": 0.3962516733601071,
+          "support": 471.0
+        },
+        "accuracy": 0.7745,
+        "macro avg": {
+          "precision": 0.6744384478294496,
+          "recall": 0.6152551033868909,
+          "f1-score": 0.6288052095666198,
+          "support": 2000.0
+        },
+        "weighted avg": {
+          "precision": 0.7475497200645616,
+          "recall": 0.7745,
+          "f1-score": 0.751826030219865,
+          "support": 2000.0
+        }
+      }
+    }
+  }
+}
