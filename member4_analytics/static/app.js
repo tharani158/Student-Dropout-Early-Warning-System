@@ -1,4 +1,4 @@
-const state = { summary: null, comparison: null, clusters: null, pca: null, predictions: null, importance: null };
+const state = { hasDataset: false, summary: null, comparison: null, clusters: null, pca: null, predictions: null, importance: null };
 const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (value, digits = 3) => Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '—';
@@ -21,6 +21,10 @@ function setError(message = '') {
 }
 
 function showPage(name) {
+  if (!state.hasDataset && name !== 'overview') {
+    setError('Upload a CSV on the Overview page before opening analytics tabs.');
+    name = 'overview';
+  }
   document.querySelectorAll('.page').forEach(page => page.classList.toggle('active', page.id === `page-${name}`));
   document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.page === name));
   const button = document.querySelector(`.nav-item[data-page="${name}"]`);
@@ -32,17 +36,95 @@ function showPage(name) {
 
 document.querySelectorAll('.nav-item').forEach(button => button.addEventListener('click', () => showPage(button.dataset.page)));
 document.querySelectorAll('[data-jump]').forEach(button => button.addEventListener('click', () => showPage(button.dataset.jump)));
+document.querySelectorAll('a[href^="/api/analytics/report"]').forEach(link => link.addEventListener('click', event => {
+  if (!state.hasDataset) {
+    event.preventDefault();
+    setError('Upload a CSV on the Overview page before downloading a report.');
+    showPage('overview');
+  }
+}));
 $('refresh-button').addEventListener('click', () => refreshAll(true));
 $('metric-select').addEventListener('change', renderModelChart);
 $('pca-color').addEventListener('change', renderPca);
 $('reload-clusters').addEventListener('click', () => loadClusters(true));
 $('explain-button').addEventListener('click', loadExplanation);
+$('dataset-file').addEventListener('change', () => {
+  const file = $('dataset-file').files?.[0];
+  $('selected-filename').textContent = file?.name || 'No file selected';
+  $('upload-submit').disabled = !file;
+  $('upload-feedback').textContent = '';
+  $('upload-feedback').className = 'upload-feedback';
+});
+$('upload-form').addEventListener('submit', uploadDataset);
+
+async function uploadDataset(event) {
+  event.preventDefault();
+  const file = $('dataset-file').files?.[0];
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.csv')) {
+    $('upload-feedback').textContent = 'Choose a CSV file.';
+    $('upload-feedback').className = 'upload-feedback error';
+    return;
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    $('upload-feedback').textContent = 'This file is over the 20 MB limit.';
+    $('upload-feedback').className = 'upload-feedback error';
+    return;
+  }
+  const button = $('upload-submit');
+  button.disabled = true;
+  button.textContent = 'Analyzing…';
+  $('upload-feedback').textContent = 'Uploading and evaluating the dataset. This can take a few moments.';
+  $('upload-feedback').className = 'upload-feedback';
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/analytics/upload', { method: 'POST', body: form });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || ('Upload failed (' + response.status + ')'));
+    $('active-dataset').textContent = result.filename + ' · ' + num(result.record_count) + ' rows · ' + num(result.feature_count) + ' features';
+    $('upload-feedback').textContent = 'Analysis ready. Best ROC AUC: ' + fmt(result.best_roc_auc) + ' (' + result.best_model + ').';
+    $('upload-feedback').className = 'upload-feedback success';
+    state.clusters = null; state.pca = null; state.importance = null;
+    await refreshAll();
+  } catch (error) {
+    $('upload-feedback').textContent = error.message;
+    $('upload-feedback').className = 'upload-feedback error';
+  } finally {
+    button.disabled = !$('dataset-file').files?.[0];
+    button.textContent = 'Upload and analyze';
+  }
+}
 
 async function refreshAll(force = false) {
   if (force) { state.clusters = null; state.pca = null; state.importance = null; }
   setError('');
   $('api-status').textContent = 'Connecting';
   try {
+    const uploadState = await getJson('/api/analytics/state');
+    $('api-status').textContent = 'Connected';
+    document.querySelector('.sidebar-foot .status-dot').style.background = '#35b79b';
+    if (!uploadState.has_dataset) {
+      state.hasDataset = false;
+      $('active-dataset').textContent = 'No dataset uploaded yet.';
+      $('dataset-count-chip').textContent = 'Waiting for CSV';
+      $('record-count').textContent = '—';
+      $('dropout-rate').textContent = '—';
+      $('dropout-count').textContent = '—';
+      $('best-auc').textContent = '—';
+      $('best-model').textContent = 'Upload a labeled dataset to evaluate models';
+      $('duplicate-count').textContent = '—';
+      $('missing-caption').textContent = 'Upload a CSV to inspect data quality';
+      setError('');
+      $('risk-chart').innerHTML = '<p class="empty-state">Upload a CSV to see risk scores.</p>';
+      $('class-chart').innerHTML = '<p class="empty-state">Upload a CSV to see outcome counts.</p>';
+      $('source-chart').innerHTML = '<p class="empty-state">Upload a CSV to see source counts.</p>';
+      $('overview-model-chart').innerHTML = '<p class="empty-state">Upload a CSV to compare models.</p>';
+      $('model-chart').innerHTML = '<p class="empty-state">Upload a CSV to compare models.</p>';
+      return;
+    }
+    state.hasDataset = true;
+    $('active-dataset').textContent = uploadState.filename + ' · ' + num(uploadState.record_count) + ' rows';
     const [summary, comparison, quality, predictions] = await Promise.all([
       getJson('/api/analytics/summary'), getJson('/api/analytics/model-comparison'),
       getJson('/api/analytics/quality'), getJson('/api/analytics/predictions?limit=12')
@@ -55,7 +137,7 @@ async function refreshAll(force = false) {
   } catch (error) {
     $('api-status').textContent = 'Unavailable';
     document.querySelector('.sidebar-foot .status-dot').style.background = '#e16b61';
-    setError(`${error.message}. Check that the API is running and the expected CSV outputs are in student_dropout_project_outputs.`);
+    setError(error.message);
   }
 }
 
@@ -131,11 +213,13 @@ function renderTables() {
   if (cvRows.length) {
     const columns = Object.keys(cvRows[0]).map(key => ({key,label:key}));
     tableHtml($('cv-table'), columns, cvRows);
-  } else $('cv-table').innerHTML = '<tbody><tr><td>Cross-validation file is not present.</td></tr></tbody>';
+  } else $('cv-table').innerHTML = '<tbody><tr><td>Cross-validation is not included in this upload evaluation.</td></tr></tbody>';
 }
 
 function renderPredictions() {
   if (!state.predictions?.records?.length) return;
+  $('explain-prediction-count').textContent = num(state.predictions.total) + ' holdout predictions';
+  $('record-id').max = String(Math.max(0, state.predictions.total - 1));
   const columns = ['record_id','age','gender','scholarship','dropout_probability','risk_level','actual_dropout'].map(key => ({key,label:key.replaceAll('_',' ')}));
   const riskFormatter = value => `<span class="risk-badge ${String(value).toLowerCase().split(' ')[0]}">${esc(value)}</span>`;
   tableHtml($('prediction-table'), columns, state.predictions.records, {
@@ -199,10 +283,10 @@ function renderPca() {
   const yscale=y=>height-pad.b-(y-ymin)/(ymax-ymin||1)*(height-pad.t-pad.b);
   const colorKey=$('pca-color').value;
   const sourceColors={kaggle:'#4e83ec',uci:'#e2a443',Unknown:'#91a0a4'};
-  const color=p=>colorKey==='target'?(Number(p.target)===1?'#e66f65':'#4e83ec'):(sourceColors[p.source]||'#8e6ae6');
-  const circles=points.map(p=>`<circle class="pca-point" cx="${xscale(p.pc1).toFixed(1)}" cy="${yscale(p.pc2).toFixed(1)}" r="3.2" fill="${color(p)}"><title>PC1 ${fmt(p.pc1,2)}, PC2 ${fmt(p.pc2,2)}, ${colorKey==='target'?(Number(p.target)?'Dropout':'Retained'):esc(p.source)}</title></circle>`).join('');
+  const color=p=>colorKey==='target'?(p.target==null?'#91a0a4':Number(p.target)===1?'#e66f65':'#4e83ec'):(sourceColors[p.source]||'#8e6ae6');
+  const circles=points.map(p=>`<circle class="pca-point" cx="${xscale(p.pc1).toFixed(1)}" cy="${yscale(p.pc2).toFixed(1)}" r="3.2" fill="${color(p)}"><title>PC1 ${fmt(p.pc1,2)}, PC2 ${fmt(p.pc2,2)}, ${colorKey==='target'?(p.target==null?'Unresolved':Number(p.target)?'Dropout':'Retained'):esc(p.source)}</title></circle>`).join('');
   $('pca-chart').innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="PCA scatter plot"><line class="axis-line" x1="${pad.l}" y1="${height-pad.b}" x2="${width-pad.r}" y2="${height-pad.b}"/><line class="axis-line" x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${height-pad.b}"/><text class="axis-label" x="${width/2}" y="${height-9}" text-anchor="middle">Principal component 1</text><text class="axis-label" transform="translate(14 ${height/2}) rotate(-90)" text-anchor="middle">Principal component 2</text>${circles}</svg>`;
-  const legend=colorKey==='target'?[['#4e83ec','Retained'],['#e66f65','Dropout']]:Object.entries(sourceColors).filter(([key])=>points.some(p=>p.source===key)).map(([c,label])=>[c,label]);
+  const legend=colorKey==='target'?[['#4e83ec','Retained'],['#e66f65','Dropout'],...(points.some(p=>p.target==null)?[['#91a0a4','Unresolved']]:[])]:Object.entries(sourceColors).filter(([key])=>points.some(p=>p.source===key)).map(([c,label])=>[c,label]);
   $('pca-legend').innerHTML=legend.map(([c,label])=>`<span><i class="legend-dot" style="background:${c}"></i>${esc(label)}</span>`).join('');
 }
 

@@ -8,8 +8,20 @@ The FastAPI landing page provides dataset uploads, quality profiling, outcome ch
 
 - **Logistic Regression**
 - **K-Nearest Neighbours (KNN)**
+- **Decision Tree**
 
 The objective is to identify students who may be at risk of dropping out and provide interpretable prediction results to support early intervention.
+
+The current 60% coursework milestone includes problem analysis, leakage-aware preprocessing and feature engineering, the three classifiers above, and held-out model evaluation. The implementation and scope boundary are documented in [the milestone report](docs/60_percent_milestone.md). It preserves UCI's three outcome labels and evaluates Kaggle and UCI separately. The proposal's later clustering, PCA, SHAP, resampling, and broader model comparison remain future work.
+
+After downloading both datasets, run the experiments from the repository root:
+
+```powershell
+python download_datasets.py
+python -m ml.train_models
+```
+
+The trainer writes source- and stage-specific metrics, classification reports, confusion matrices, test-set probabilities, and fitted preprocessing/model pipelines under `data/experiments/`. Dataset files and generated results are excluded from Git; therefore they must be downloaded and the trainer run locally before quoting performance numbers.
 
 ## Responsibilities
 

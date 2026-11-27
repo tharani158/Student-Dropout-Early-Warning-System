@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -30,6 +30,22 @@ def dashboard() -> HTMLResponse:
 @router.get("/api/analytics/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "module": "member4_analytics"}
+
+
+@router.get("/api/analytics/state")
+def analytics_state() -> dict:
+    return service.active_upload_state()
+
+
+@router.post("/api/analytics/upload")
+async def analytics_upload(file: UploadFile = File(...)) -> dict:
+    content = await file.read(service.MAX_UPLOAD_BYTES + 1)
+    try:
+        return service.load_uploaded_dataset(content, file.filename or "dataset.csv")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await file.close()
 
 
 @router.get("/api/analytics/summary")
