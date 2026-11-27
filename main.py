@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from pipeline import (
     DATA_DIR, MAX_UPLOAD_BYTES, DatasetError, dataset_metadata, integrate_datasets,
-    inspect_dataframe, load_dataset, validate_upload,
+    identify_source, inspect_dataframe, load_dataset, read_dataset_columns, validate_upload,
 )
 from member4_analytics.main import router as member4_analytics_router
 from profiling import profile_dataframe
@@ -38,6 +38,37 @@ def read_metadata() -> dict[str, Any]:
 
 def write_metadata(payload: dict[str, Any]) -> None:
     write_state(META_FILE, payload)
+
+
+def reconcile_saved_sources() -> dict[str, Any]:
+    """Repair legacy source tags when a unique declared schema proves the source."""
+    state = read_metadata()
+    changed = False
+    mapping_path = BASE_DIR / "config" / "feature_mapping.json"
+    for item in state.get("datasets", []):
+        detection = item.get("source_detection", {})
+        if detection.get("method") == "user_selected":
+            continue
+        path = Path(item.get("path", ""))
+        if not path.is_file():
+            continue
+        try:
+            detected = identify_source(read_dataset_columns(path), mapping_path)
+        except (DatasetError, OSError):
+            continue
+        source = detected["source"]
+        if source in {"kaggle_synthetic", "uci_portuguese"}:
+            if source != item.get("source"):
+                previous = item.get("source")
+                item["source"] = source
+                item["source_detection"] = {**detected, "method": "schema_reconciled", "previous_source": previous}
+                changed = True
+            elif not detection:
+                item["source_detection"] = {**detected, "method": "schema_verified"}
+                changed = True
+    if changed:
+        write_metadata(state)
+    return state
 
 
 def _public(item: dict[str, Any]) -> dict[str, Any]:
@@ -64,13 +95,13 @@ def health() -> dict[str, str]:
 
 @app.get("/api/datasets")
 def list_datasets() -> dict[str, Any]:
-    payload = read_metadata()
+    payload = reconcile_saved_sources()
     return {"datasets": [_public(item) for item in payload["datasets"]]}
 
 
 @app.get("/api/dashboard/summary")
 def dashboard_summary() -> dict[str, Any]:
-    state = read_metadata()
+    state = reconcile_saved_sources()
     datasets = state["datasets"]
     distributions = {}
     for item in datasets:
@@ -128,23 +159,44 @@ def dataset_feature_groups(dataset_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/api/datasets/upload")
-async def upload_dataset(file: UploadFile = File(...), source: str = "unspecified") -> dict[str, Any]:
+def register_dataset_upload(filename: str, content_type: str, data: bytes, source: str = "auto") -> dict[str, Any]:
+    """Validate, identify, persist, and register one uploaded CSV payload."""
+    validate_upload(filename, content_type, size_bytes=len(data))
+    dataset_id = uuid.uuid4().hex
+    path = UPLOAD_DIR / f"{dataset_id}.csv"
     try:
-        validate_upload(file.filename or "", file.content_type or "")
-        data = await file.read(MAX_UPLOAD_BYTES + 1)
-        validate_upload(file.filename or "", file.content_type or "", size_bytes=len(data))
-        dataset_id = uuid.uuid4().hex
-        path = UPLOAD_DIR / f"{dataset_id}.csv"
         path.write_bytes(data)
         frame = load_dataset(path)
+        mapping_path = BASE_DIR / "config" / "feature_mapping.json"
+        detected_info = identify_source(frame, mapping_path)
+        if source == "auto":
+            source_info = detected_info
+            source = source_info["source"]
+        elif source in {"kaggle_synthetic", "uci_portuguese", "unspecified"}:
+            if source in {"kaggle_synthetic", "uci_portuguese"} and detected_info["source"] in {"kaggle_synthetic", "uci_portuguese"} and detected_info["source"] != source:
+                raise DatasetError(f"Selected source '{source}' does not match the uploaded columns. Schema detection found '{detected_info['source']}'.")
+            source_info = {**detected_info, "source": source,
+                           "method": "user_selected" if source != "unspecified" else detected_info["method"]}
+        else:
+            raise DatasetError("source must be auto, kaggle_synthetic, uci_portuguese, or unspecified.")
         result = inspect_dataframe(frame)
-        metadata = dataset_metadata(dataset_id, file.filename or "dataset.csv", source, path, len(data), frame, result)
+        metadata = dataset_metadata(dataset_id, filename or "dataset.csv", source, path, len(data), frame, result, source_info)
         state = read_metadata()
         state["datasets"].append(metadata)
         state.setdefault("activities", []).insert(0, {"kind": "upload", "description": f"Uploaded {metadata['filename']}", "at": metadata["uploaded_at"]})
         write_metadata(state)
         return _public(metadata)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+
+@app.post("/api/datasets/upload")
+async def upload_dataset(file: UploadFile = File(...), source: str = "auto") -> dict[str, Any]:
+    try:
+        validate_upload(file.filename or "", file.content_type or "")
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
+        return register_dataset_upload(file.filename or "dataset.csv", file.content_type or "", data, source)
     except DatasetError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
@@ -170,16 +222,17 @@ def integrate(body: dict[str, Any]) -> dict[str, Any]:
     ids = body.get("dataset_ids", [])
     mapping_path = body.get("mapping_path", "config/feature_mapping.json")
     target_mode = body.get("target_mode", "preserve")
+    duplicate_policy = body.get("duplicate_policy", "keep")
     if len(ids) not in (1, 2) or (len(ids) == 2 and ids[0] == ids[1]):
         raise HTTPException(status_code=422, detail="Select one source for a standalone processed export or two distinct sources for integration.")
     items = [_get_dataset(x) for x in ids]
     try:
-        result = integrate_datasets(items, BASE_DIR / mapping_path, target_mode)
+        result = integrate_datasets(items, BASE_DIR / mapping_path, target_mode, duplicate_policy)
         out = DATA_DIR / "processed" / f"integrated_{uuid.uuid4().hex[:8]}.csv"
         out.parent.mkdir(parents=True, exist_ok=True)
         result["data"].to_csv(out, index=False)
         _activity("integration", f"Integrated {len(ids)} dataset(s) into {out.name}")
-        return {"status": "complete", "download_url": f"/api/exports/{out.name}", "rows": len(result["data"]), "columns": list(result["data"].columns), "mapping": result["mapping"], "statistics": result["statistics"], "target_mode": target_mode}
+        return {"status": "complete", "download_url": f"/api/exports/{out.name}", "rows": len(result["data"]), "columns": list(result["data"].columns), "mapping": result["mapping"], "statistics": result["statistics"], "target_mode": target_mode, "duplicate_policy": duplicate_policy}
     except (DatasetError, FileNotFoundError, ValueError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -193,7 +246,7 @@ def export_dataset(filename: str) -> FileResponse:
 
 
 def _get_dataset(dataset_id: str) -> dict[str, Any]:
-    item = next((x for x in read_metadata()["datasets"] if x["id"] == dataset_id), None)
+    item = next((x for x in reconcile_saved_sources()["datasets"] if x["id"] == dataset_id), None)
     if item is None:
         raise HTTPException(status_code=404, detail="Dataset not found.")
     return item

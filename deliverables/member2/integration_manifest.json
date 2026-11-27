@@ -1,0 +1,77 @@
+{
+  "mapping_file": "config\\feature_mapping.json",
+  "target_modes": [
+    "preserve",
+    "binary_dropout"
+  ],
+  "duplicate_policy": "keep and report exact duplicates within each source",
+  "row_operation": "feature mapping followed by row-wise concatenation; no row-number joins",
+  "inputs": {
+    "kaggle_synthetic": {
+      "path": "data\\uploads\\06ef1437e8a2421a84d34fb4fcd375f0.csv",
+      "sha256": "9451ea942b10ef8d0c6d03321a9a3ec4ab8e5a098c4faa70588ab554a12145ec"
+    },
+    "uci_portuguese": {
+      "path": "data\\uploads\\0609f88b1a2a4a15886b49ca1c41a983.csv",
+      "sha256": "088227998b2d1fb40cc3344c7f624703b2aa51ba771b8b0f93f528019150c922"
+    }
+  },
+  "outputs": {
+    "integrated_preserve_labels.csv": {
+      "sha256": "16cda41ec27a5ef20418263d7a6cb1fd85c75357b8efb57202a51a968e5b1e07",
+      "bytes": 821013
+    },
+    "integrated_binary_dropout.csv": {
+      "sha256": "b8ccaecaa19827b350228994d35cd2629d84671be2ae902d562f7b4bf7737e76",
+      "bytes": 790678
+    },
+    "original_vs_integrated_comparison.csv": {
+      "sha256": "6272fdde7d973d1a0dc65d5befdc930b6bcd0caaf6bf0d84acf35383664942f7",
+      "bytes": 2195
+    },
+    "dataset_comparison_report.md": {
+      "sha256": "0202fe56ad7d353e2549553089568dad5621f4d6e721399a8ac7d6b675fc2334",
+      "bytes": 2159
+    }
+  },
+  "source_summary": [
+    {
+      "source": "kaggle_synthetic",
+      "original_rows": 10000,
+      "original_columns": 19,
+      "original_missing_cells": 2011,
+      "exact_duplicate_rows": 0,
+      "integrated_rows": 10000,
+      "integrated_columns": 10,
+      "integrated_missing_cells": 10000,
+      "target_column": "dropout",
+      "original_target_counts_json": "{\"0\": 7646, \"1\": 2354}",
+      "binary_target_counts_json": "{\"0\": 7646, \"1\": 2354}",
+      "mapped_feature_columns_json": "{\"age\": \"age\", \"engagement_rate\": \"attendance_rate\", \"latest_semester_score\": \"semester_gpa\", \"overall_academic_score\": \"cgpa\", \"scholarship\": \"scholarship\"}",
+      "unmapped_original_columns_json": "[\"student_id\", \"gender\", \"family_income\", \"internet_access\", \"study_hours_per_day\", \"assignment_delay_days\", \"travel_time_minutes\", \"part_time_job\", \"stress_index\", \"gpa\", \"semester\", \"department\", \"parental_education\"]",
+      "unsupervised_rows": 10000,
+      "unsupervised_features": 5
+    },
+    {
+      "source": "uci_portuguese",
+      "original_rows": 4424,
+      "original_columns": 37,
+      "original_missing_cells": 0,
+      "exact_duplicate_rows": 0,
+      "integrated_rows": 4424,
+      "integrated_columns": 10,
+      "integrated_missing_cells": 4424,
+      "target_column": "target",
+      "original_target_counts_json": "{\"Dropout\": 1421, \"Enrolled\": 794, \"Graduate\": 2209}",
+      "binary_target_counts_json": "{\"0\": 2209, \"1\": 1421, \"<UNRESOLVED>\": 794}",
+      "mapped_feature_columns_json": "{\"age\": \"age_at_enrollment\", \"financial_stress_flag\": \"debtor + tuition_fees_up_to_date\", \"latest_semester_score\": \"curricular_units_2nd_sem_grade\", \"overall_academic_score\": \"curricular_units_1st_sem_grade + curricular_units_2nd_sem_grade\", \"scholarship\": \"scholarship_holder\"}",
+      "unmapped_original_columns_json": "[\"marital_status\", \"application_mode\", \"application_order\", \"course\", \"daytime_evening_attendance\", \"previous_qualification\", \"previous_qualification_grade\", \"nacionality\", \"mother_s_qualification\", \"father_s_qualification\", \"mother_s_occupation\", \"father_s_occupation\", \"admission_grade\", \"displaced\", \"educational_special_needs\", \"gender\", \"international\", \"curricular_units_1st_sem_credited\", \"curricular_units_1st_sem_enrolled\", \"curricular_units_1st_sem_evaluations\", \"curricular_units_1st_sem_approved\", \"curricular_units_1st_sem_without_evaluations\", \"curricular_units_2nd_sem_credited\", \"curricular_units_2nd_sem_enrolled\", \"curricular_units_2nd_sem_evaluations\", \"curricular_units_2nd_sem_approved\", \"curricular_units_2nd_sem_without_evaluations\", \"unemployment_rate\", \"inflation_rate\", \"gdp\"]",
+      "unsupervised_rows": 4424,
+      "unsupervised_features": 5
+    }
+  ],
+  "unsupervised_feature_files": {
+    "kaggle_synthetic": "kaggle_synthetic_unsupervised_features.csv",
+    "uci_portuguese": "uci_portuguese_unsupervised_features.csv"
+  }
+}

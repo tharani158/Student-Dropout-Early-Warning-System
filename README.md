@@ -1,5 +1,26 @@
 # EduGuard – Student Dropout Early-Warning System
 
+## Dataset management and integration (Member 2)
+
+The FastAPI dataset workspace supports schema-based source identification,
+CSV validation and preview, dataset profiles, explicit exact-duplicate handling,
+row-wise feature-mapped integration, separate preserve-label and binary-target
+modes, and processed CSV downloads. See the
+[integration methodology](docs/integration_methodology.md) and
+[feature mapping register](docs/feature_mapping.md).
+
+Regenerate Member 2's processed datasets and comparisons from the saved uploads
+or source files with:
+
+```powershell
+python scripts/prepare_member2_deliverables.py
+```
+
+This writes reproducible artifacts under `deliverables/member2/`, including
+label-preserving and binary exports, source-specific unsupervised feature
+matrices, a source-versus-integrated comparison, and SHA-256 input/output
+manifest. Exact duplicates are kept and reported in this reproducible run.
+
 ## Data dashboard and EDA (Member 1)
 
 The FastAPI landing page provides dataset uploads, quality profiling, outcome charts, and comparison views. See the [dashboard guide](docs/member1_eda_dashboard.md), [measured EDA findings](docs/eda_findings.md), [notebooks](notebooks/), and [feature-group handoff](config/feature_groups.json). Downloaded CSVs and executed notebook outputs are kept under `data/` and excluded from Git. Run `.venv/bin/python scripts/run_eda.py` after downloading the two source files to regenerate report figures.

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline import DatasetError, MAX_UPLOAD_BYTES, inspect_dataframe, integrate_datasets, load_dataset, validate_upload
+from pipeline import (DatasetError, MAX_UPLOAD_BYTES, identify_source, inspect_dataframe,
+                      integrate_datasets, load_dataset, validate_upload)
 
 
 class PipelineTests(unittest.TestCase):
@@ -59,6 +60,67 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(DatasetError, "Duplicate column"):
                 load_dataset(path)
 
+    def test_exact_duplicate_policy_is_explicit_and_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, mapping = root / "source.csv", root / "mapping.json"
+            pd.DataFrame({"Age": [18, 18, 21], "Outcome": ["Dropout", "Dropout", "Graduate"]}).to_csv(source, index=False)
+            mapping.write_text(json.dumps({"datasets": {"sample": {
+                "target": "Outcome", "features": {"age": "Age"}
+            }}}), encoding="utf-8")
+            item = [{"path": str(source), "source": "sample"}]
+
+            kept = integrate_datasets(item, mapping)
+            self.assertEqual(len(kept["data"]), 3)
+            self.assertEqual(kept["statistics"]["duplicates_detected"], 1)
+            self.assertEqual(kept["statistics"]["duplicates_removed"], 0)
+
+            removed = integrate_datasets(item, mapping, duplicate_policy="drop_exact_within_source")
+            self.assertEqual(len(removed["data"]), 2)
+            self.assertEqual(removed["statistics"]["duplicates_detected"], 1)
+            self.assertEqual(removed["statistics"]["duplicates_removed"], 1)
+            self.assertEqual(removed["statistics"]["sources"][0]["original_rows"], 3)
+
+    def test_auto_source_identification_uses_declared_schemas(self):
+        base_dir = Path(__file__).resolve().parent.parent
+        mapping = base_dir / "config" / "feature_mapping.json"
+        kaggle = pd.DataFrame({"age": [20], "scholarship": ["Yes"], "cgpa": [3.1],
+                               "semester_gpa": [3.0], "attendance_rate": [86.0], "dropout": [0]})
+        uci = pd.DataFrame({"age_at_enrollment": [20], "scholarship_holder": [1],
+                            "curricular_units_1st_sem_grade": [12.0],
+                            "curricular_units_2nd_sem_grade": [13.0], "debtor": [0],
+                            "tuition_fees_up_to_date": [1], "target": ["Graduate"]})
+        self.assertEqual(identify_source(kaggle, mapping)["source"], "kaggle_synthetic")
+        self.assertEqual(identify_source(uci, mapping)["source"], "uci_portuguese")
+        self.assertEqual(identify_source(pd.DataFrame({"name": ["unknown"]}), mapping)["source"], "unspecified")
+
+    def test_member2_deliverables_preserve_separate_target_policies(self):
+        from scripts.prepare_member2_deliverables import build, discover_inputs
+
+        try:
+            inputs = discover_inputs()
+        except FileNotFoundError as exc:
+            self.skipTest(str(exc))
+        with tempfile.TemporaryDirectory() as folder:
+            result = build(inputs["kaggle_synthetic"], inputs["uci_portuguese"], Path(folder))
+            preserve = pd.read_csv(Path(folder) / "integrated_preserve_labels.csv")
+            binary = pd.read_csv(Path(folder) / "integrated_binary_dropout.csv")
+            self.assertEqual(len(preserve), 14424)
+            self.assertEqual(preserve["source"].value_counts().to_dict(),
+                             {"kaggle_synthetic": 10000, "uci_portuguese": 4424})
+            uci_original = preserve.loc[preserve["source"].eq("uci_portuguese"), "target_original"]
+            self.assertEqual(uci_original.value_counts().to_dict(),
+                             {"Graduate": 2209, "Dropout": 1421, "Enrolled": 794})
+            uci_binary = binary.loc[binary["source"].eq("uci_portuguese"), "target_binary_dropout"]
+            self.assertEqual(int(uci_binary.isna().sum()), 794)
+            self.assertEqual(len(result["unsupervised_feature_files"]), 2)
+            for filename in result["unsupervised_feature_files"].values():
+                matrix = pd.read_csv(Path(folder) / filename)
+                self.assertFalse({"source", "target_original", "target_binary_dropout", "dropout", "student_id"} &
+                                 {column.lower() for column in matrix.columns})
+                self.assertTrue(all(pd.api.types.is_numeric_dtype(dtype) for dtype in matrix.dtypes))
+                self.assertFalse(matrix.isna().any().any())
+
     def test_actual_feature_mapping_has_no_placeholders(self):
         base_dir = Path(__file__).resolve().parent.parent
         mapping_file = base_dir / "config" / "feature_mapping.json"
@@ -69,6 +131,8 @@ class PipelineTests(unittest.TestCase):
         base_dir = Path(__file__).resolve().parent.parent
         mapping_file = base_dir / "config" / "feature_mapping.json"
         kaggle_csv = base_dir / "data" / "raw" / "kaggle_synthetic.csv"
+        if not kaggle_csv.exists():
+            kaggle_csv = base_dir / "student_dropout_project_outputs" / "cleaned_kaggle.csv"
         if not kaggle_csv.exists():
             self.skipTest("Downloaded Kaggle CSV is excluded from Git")
         df = load_dataset(kaggle_csv)
@@ -89,6 +153,8 @@ class PipelineTests(unittest.TestCase):
         uci_csv = raw_dir / "uci_portuguese.csv"
         if not uci_csv.exists():
             uci_csv = raw_dir / "student_dropout_dataset_cleaned.csv"
+        if not uci_csv.exists():
+            uci_csv = base_dir / "student_dropout_project_outputs" / "cleaned_uci.csv"
         if not uci_csv.exists():
             self.skipTest("Downloaded UCI CSV is excluded from Git")
 
@@ -118,6 +184,8 @@ class PipelineTests(unittest.TestCase):
         base_dir = Path(__file__).resolve().parent.parent
         mapping_file = base_dir / "config" / "feature_mapping.json"
         kaggle_csv = base_dir / "data" / "raw" / "kaggle_synthetic.csv"
+        if not kaggle_csv.exists():
+            kaggle_csv = base_dir / "student_dropout_project_outputs" / "cleaned_kaggle.csv"
         if not kaggle_csv.exists():
             self.skipTest("Downloaded Kaggle CSV is excluded from Git")
 

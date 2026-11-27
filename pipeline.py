@@ -33,14 +33,7 @@ def validate_upload(filename: str, content_type: str, size_bytes: int | None = N
 def load_dataset(path: Path) -> pd.DataFrame:
     # pandas makes duplicate CSV headers unique (for example `age`, `age.1`).
     # Inspect the raw header first so malformed schemas are rejected explicitly.
-    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as stream:
-        try:
-            header = next(csv.reader(stream))
-        except StopIteration as exc:
-            raise DatasetError("CSV is empty.") from exc
-    raw_headers = [str(c).strip() for c in header]
-    if len(set(raw_headers)) != len(raw_headers):
-        raise DatasetError("Duplicate column names are not allowed.")
+    read_dataset_columns(path)
     try:
         frame = pd.read_csv(path, encoding="utf-8-sig", low_memory=False)
     except UnicodeDecodeError:
@@ -54,6 +47,21 @@ def load_dataset(path: Path) -> pd.DataFrame:
         raise DatasetError("Duplicate column names are not allowed.")
     frame.columns = normalized
     return frame
+
+
+def read_dataset_columns(path: Path) -> list[str]:
+    """Read and validate CSV headers without loading every dataset row."""
+    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as stream:
+        try:
+            header = next(csv.reader(stream))
+        except StopIteration as exc:
+            raise DatasetError("CSV is empty.") from exc
+    columns = [str(column).strip() for column in header]
+    if not columns or any(not column for column in columns):
+        raise DatasetError("Column names cannot be blank.")
+    if len(set(columns)) != len(columns):
+        raise DatasetError("Duplicate column names are not allowed.")
+    return columns
 
 
 def inspect_dataframe(frame: pd.DataFrame) -> dict[str, Any]:
@@ -74,11 +82,13 @@ def inspect_dataframe(frame: pd.DataFrame) -> dict[str, Any]:
 
 
 def dataset_metadata(dataset_id: str, filename: str, source: str, path: Path, size: int,
-                     frame: pd.DataFrame, validation: dict[str, Any]) -> dict[str, Any]:
+                     frame: pd.DataFrame, validation: dict[str, Any],
+                     source_detection: dict[str, Any] | None = None) -> dict[str, Any]:
     return {"id": dataset_id, "filename": filename, "source": source, "path": str(path.resolve()),
             "size_bytes": size, "uploaded_at": pd.Timestamp.now("UTC").isoformat(),
             "rows": len(frame), "columns": len(frame.columns), "column_names": list(frame.columns),
-            "statistics": frame.describe(include="all").fillna("").to_dict(), "validation": validation}
+            "statistics": frame.describe(include="all").fillna("").to_dict(), "validation": validation,
+            "source_detection": source_detection or {"method": "user_selected", "source": source}}
 
 
 def _key(value: str) -> str:
@@ -92,9 +102,36 @@ def _resolve_column(columns: list[str], requested: str) -> str:
     return found[0]
 
 
+def identify_source(frame: pd.DataFrame | list[str], mapping_path: Path) -> dict[str, Any]:
+    """Identify a known source only when its complete mapped schema is present."""
+    columns = list(frame.columns) if isinstance(frame, pd.DataFrame) else [str(column) for column in frame]
+    config = json.loads(mapping_path.read_text(encoding="utf-8"))
+    matches: list[str] = []
+    for source, source_cfg in config.get("datasets", {}).items():
+        required = [source_cfg.get("target")]
+        for value in source_cfg.get("features", {}).values():
+            if value is None:
+                continue
+            required.extend(value["columns"] if isinstance(value, dict) else [value])
+        try:
+            for column in required:
+                _resolve_column(columns, str(column))
+        except DatasetError:
+            continue
+        matches.append(source)
+    if len(matches) == 1:
+        return {"source": matches[0], "method": "schema_match", "matched_sources": matches}
+    if not matches:
+        return {"source": "unspecified", "method": "no_schema_match", "matched_sources": []}
+    return {"source": "unspecified", "method": "ambiguous_schema", "matched_sources": matches}
+
+
 def integrate_datasets(items: list[dict[str, Any]], mapping_path: Path,
-                       target_mode: str = "preserve") -> dict[str, Any]:
+                       target_mode: str = "preserve",
+                       duplicate_policy: str = "keep") -> dict[str, Any]:
     """Concatenate independently observed rows after applying declared feature mappings."""
+    if duplicate_policy not in {"keep", "drop_exact_within_source"}:
+        raise DatasetError("duplicate_policy must be 'keep' or 'drop_exact_within_source'.")
     config = json.loads(mapping_path.read_text(encoding="utf-8"))
     ds_config = config.get("datasets", {})
     frames: list[pd.DataFrame] = []
@@ -102,6 +139,11 @@ def integrate_datasets(items: list[dict[str, Any]], mapping_path: Path,
     mappings: dict[str, Any] = {}
     for item in items:
         raw = load_dataset(Path(item["path"]))
+        original_rows = len(raw)
+        duplicate_rows = int(raw.duplicated().sum())
+        missing_values = int(raw.isna().sum().sum())
+        if duplicate_policy == "drop_exact_within_source":
+            raw = raw.drop_duplicates(keep="first")
         source_key = item["source"]
         source_cfg = ds_config.get(source_key)
         if not source_cfg:
@@ -136,9 +178,10 @@ def integrate_datasets(items: list[dict[str, Any]], mapping_path: Path,
         else:
             raise DatasetError("target_mode must be 'preserve' or 'binary_dropout'.")
         frames.append(pd.DataFrame(mapped))
-        reports.append({"source": source_key, "rows": len(raw), "columns": len(raw.columns),
-                        "target_column": target_col, "missing_values": int(raw.isna().sum().sum()),
-                        "duplicate_rows": int(raw.duplicated().sum())})
+        reports.append({"source": source_key, "rows": len(raw), "original_rows": original_rows,
+                        "rows_removed": original_rows - len(raw), "columns": len(raw.columns),
+                        "target_column": target_col, "missing_values": missing_values,
+                        "duplicate_rows": duplicate_rows})
         mappings[source_key] = {"features": resolved, "target": target_col}
     combined = pd.concat(frames, ignore_index=True, sort=False)
     combined = add_missingness_flags(combined)
@@ -149,7 +192,9 @@ def integrate_datasets(items: list[dict[str, Any]], mapping_path: Path,
             "combined_rows": len(combined), "combined_columns": len(combined.columns),
             "missing_by_column": combined.isna().sum().astype(int).to_dict(),
             "target_column": target_column,
-            "target_counts": target_counts}}
+            "target_counts": target_counts, "duplicate_policy": duplicate_policy,
+            "duplicates_detected": sum(x["duplicate_rows"] for x in reports),
+            "duplicates_removed": sum(x["rows_removed"] for x in reports)}}
 
 
 def add_missingness_flags(frame: pd.DataFrame) -> pd.DataFrame:

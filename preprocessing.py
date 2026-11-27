@@ -65,6 +65,35 @@ def split_and_transform(csv_path: Path, target: str, output_dir: Path, test_size
             "preprocessor": prep}
 
 
+def prepare_unsupervised_features(frame: pd.DataFrame) -> pd.DataFrame:
+    """Create a label-free numeric matrix for exploratory clustering/PCA.
+
+    Fit this separately per source when the source schemas or measurements differ.
+    Unlike supervised evaluation, unsupervised transforms fit the full unlabeled
+    input because there is no held-out target evaluation in this preparation step.
+    """
+    excluded = {"target", "target_original", "target_binary_dropout", "dropout", "source", "student_id"}
+    features = frame.drop(columns=[c for c in frame.columns if str(c).strip().lower() in excluded], errors="ignore")
+    features = features.loc[:, features.notna().any(axis=0)].copy()
+    if features.empty:
+        raise ValueError("No usable feature columns remain after excluding labels, source, and identifiers.")
+
+    numeric_cols = features.select_dtypes(include="number").columns.tolist()
+    categorical_cols = features.select_dtypes(exclude="number").columns.tolist()
+    transformers = []
+    if numeric_cols:
+        numeric = Pipeline([("impute", SimpleImputer(strategy="median", add_indicator=True)),
+                            ("scale", StandardScaler())])
+        transformers.append(("numeric", numeric, numeric_cols))
+    if categorical_cols:
+        categorical = Pipeline([("impute", SimpleImputer(strategy="most_frequent")),
+                                 ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False))])
+        transformers.append(("categorical", categorical, categorical_cols))
+    prep = ColumnTransformer(transformers, remainder="drop", verbose_feature_names_out=True)
+    values = prep.fit_transform(features)
+    return pd.DataFrame(values, columns=prep.get_feature_names_out(), index=frame.index)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("csv", type=Path)

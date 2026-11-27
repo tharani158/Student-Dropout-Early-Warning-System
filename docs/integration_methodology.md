@@ -77,3 +77,29 @@ Previous implementations used global percentile ranking (`raw[c].rank(pct=True)`
   3. The frozen transformation is applied to $X_{\text{test}}$.
   4. The fitted `ColumnTransformer` is persisted as `output_dir / "preprocessor.joblib"` using `joblib.dump()`.
   5. Member 3's backend inference service can reload `preprocessor.joblib` directly to transform new, incoming student data points at runtime.
+
+## 5. Upload identification, duplicate policy, and reproducible outputs
+
+- Upload accepts CSV only and enforces the configured 20 MB limit. The default
+  source mode matches the uploaded headers against every required field in the
+  declared feature mapping. A unique schema match sets the source tag; unknown
+  or ambiguous schemas remain `unspecified` for inspection. A manual source
+  selection is checked against a detected conflicting schema before it is saved.
+- Older metadata records are reconciled against the saved CSV schema when the
+  dataset list, dashboard summary, or dataset details are requested. This fixes
+  stale source labels without changing the uploaded data.
+- Validation counts exact duplicate rows. Integration defaults to `keep` and
+  reports counts because repeated records should not be discarded silently.
+  The optional `drop_exact_within_source` policy removes only identical full
+  rows within each individual source. It never deduplicates across sources or
+  merges students by row position.
+- Run `python scripts/prepare_member2_deliverables.py` to regenerate the
+  preserved-label integration, separate binary target integration, per-source
+  unsupervised feature matrices, original-versus-integrated comparison, and a
+  checksum manifest under `deliverables/member2/`. The script uses saved upload
+  metadata when available and verifies source identity from the schema before
+  using a legacy source tag.
+- The UCI three-class labels remain in `integrated_preserve_labels.csv`. The
+  separate binary artifact leaves UCI Enrolled as unresolved/null. Exact
+  duplicates are kept in the reproducible outputs and reported in the
+  comparison file.
