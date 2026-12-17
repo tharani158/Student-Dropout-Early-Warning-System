@@ -21,6 +21,8 @@ from sklearn.metrics import adjusted_rand_score, davies_bouldin_score, silhouett
 from sklearn.mixture import GaussianMixture
 from sklearn.preprocessing import StandardScaler
 
+from .risk import band
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = Path(os.environ.get("MEMBER4_DATA_DIR", PROJECT_ROOT / "student_dropout_project_outputs"))
@@ -32,6 +34,8 @@ FEATURES = [
     "age", "gender", "scholarship", "academic_overall", "academic_recent",
     "academic_trend", "engagement_proxy",
 ]
+CATEGORICAL_FEATURES = ["gender", "scholarship"]
+NUMERIC_FEATURES = [name for name in FEATURES if name not in CATEGORICAL_FEATURES]
 CATEGORY_LABELS = {
     "gender": {"0": "Female", "0.0": "Female", "female": "Female", "1": "Male", "1.0": "Male", "male": "Male"},
     "scholarship": {"0": "No", "0.0": "No", "no": "No", "1": "Yes", "1.0": "Yes", "yes": "Yes"},
@@ -50,6 +54,15 @@ def _category_label(column: str, value: Any) -> Any:
         return pd.NA
     cleaned = str(value).strip()
     return CATEGORY_LABELS.get(column, {}).get(cleaned.casefold(), cleaned)
+
+
+def model_features(frame: pd.DataFrame) -> pd.DataFrame:
+    features = frame[FEATURES].copy()
+    for name in CATEGORICAL_FEATURES:
+        features[name] = features[name].map(lambda value: _category_label(name, value)).fillna("Missing")
+    for name in NUMERIC_FEATURES:
+        features[name] = pd.to_numeric(features[name], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    return features
 
 
 def _read_csv(filename: str, required: list[str] | None = None) -> pd.DataFrame:
@@ -150,16 +163,9 @@ def _sample() -> pd.DataFrame:
 
 def _feature_matrix(frame: pd.DataFrame) -> tuple[np.ndarray, list[str]]:
     """Impute and one-hot encode features without using labels or source."""
-    raw = frame[FEATURES].copy()
-    categorical = [name for name in ("gender", "scholarship") if name in raw]
-    for name in categorical:
-        raw[name] = raw[name].map(lambda value: _category_label(name, value)).astype("string").fillna("Missing").astype(str)
-    numeric = [name for name in FEATURES if name not in categorical]
-    for name in numeric:
-        raw[name] = pd.to_numeric(raw[name], errors="coerce")
-    if numeric:
-        raw[numeric] = SimpleImputer(strategy="median").fit_transform(raw[numeric])
-    encoded = pd.get_dummies(raw, columns=categorical, dtype=float)
+    raw = model_features(frame)
+    raw[NUMERIC_FEATURES] = SimpleImputer(strategy="median", keep_empty_features=True).fit_transform(raw[NUMERIC_FEATURES])
+    encoded = pd.get_dummies(raw, columns=CATEGORICAL_FEATURES, dtype=float)
     values = encoded.to_numpy(dtype=float)
     values = StandardScaler().fit_transform(values)
     return values, [str(column) for column in encoded.columns]
@@ -171,17 +177,24 @@ def cluster_results() -> dict[str, Any]:
     matrix, _ = _feature_matrix(frame)
     if len(frame) < 3:
         raise AnalyticsDataError("At least three usable records are required for clustering.")
-    candidate_counts = list(range(2, min(7, len(frame))))
+    distinct = len(np.unique(matrix, axis=0))
+    if distinct < 2:
+        raise AnalyticsDataError("Clustering requires at least two distinct feature rows.")
+    candidate_counts = range(2, min(6, distinct, len(frame) - 1) + 1)
     count_diagnostics = []
     for candidate_k in candidate_counts:
         candidate = KMeans(n_clusters=candidate_k, random_state=RANDOM_STATE, n_init=5)
         candidate_labels = candidate.fit_predict(matrix)
+        if len(np.unique(candidate_labels)) < 2:
+            continue
         count_diagnostics.append({
             "clusters": candidate_k,
             "inertia": round(float(candidate.inertia_), 3),
-            "silhouette": round(float(silhouette_score(matrix, candidate_labels, sample_size=min(1000, len(candidate_labels)), random_state=RANDOM_STATE)), 4),
+            "silhouette": silhouette(matrix, candidate_labels),
             "davies_bouldin": round(float(davies_bouldin_score(matrix, candidate_labels)), 4),
         })
+    if not count_diagnostics:
+        raise AnalyticsDataError("K-Means could not separate the sampled rows.")
     selected_k = max(count_diagnostics, key=lambda item: item["silhouette"])["clusters"]
     algorithms = {
         "K-Means": KMeans(n_clusters=selected_k, random_state=RANDOM_STATE, n_init=10),
@@ -197,26 +210,41 @@ def cluster_results() -> dict[str, Any]:
     }
     for name, estimator in algorithms.items():
         labels = estimator.fit_predict(matrix)
+        valid_outcomes = outcomes.isin([0, 1])
         diagnostics = {
-            "silhouette": round(float(silhouette_score(matrix, labels, sample_size=min(1000, len(labels)), random_state=RANDOM_STATE)), 4),
-            "davies_bouldin": round(float(davies_bouldin_score(matrix, labels)), 4),
-            "adjusted_rand_vs_target": round(float(adjusted_rand_score(outcomes.fillna(0).astype(int), labels)), 4),
+            "silhouette": silhouette(matrix, labels),
+            "davies_bouldin": round(float(davies_bouldin_score(matrix, labels)), 4) if len(np.unique(labels)) > 1 else None,
+            "adjusted_rand_vs_target": round(float(adjusted_rand_score(outcomes[valid_outcomes], labels[valid_outcomes])), 4) if valid_outcomes.sum() >= 2 else None,
         }
         clusters = []
         for label in sorted(np.unique(labels)):
             selected = labels == label
             rows = frame.loc[selected]
-            dropouts = pd.to_numeric(rows["target"], errors="coerce")
+            dropouts = outcomes[selected & valid_outcomes]
             clusters.append({
                 "cluster": int(label),
                 "records": int(selected.sum()),
-                "dropout_rate": round(float(dropouts.mean() * 100), 2),
-                "mean_academic_overall": round(float(pd.to_numeric(rows["academic_overall"], errors="coerce").mean()), 3),
-                "mean_engagement": round(float(pd.to_numeric(rows["engagement_proxy"], errors="coerce").mean()), 3),
+                "known_outcomes": int(len(dropouts)),
+                "dropout_rate": finite_round(dropouts.mean() * 100, 2),
+                "mean_academic_overall": finite_round(pd.to_numeric(rows["academic_overall"], errors="coerce").mean(), 3),
+                "mean_engagement": finite_round(pd.to_numeric(rows["engagement_proxy"], errors="coerce").mean(), 3),
                 "sources": _counts(rows["data_source"].fillna("Unknown")),
             })
         results["algorithms"][name] = {"diagnostics": diagnostics, "clusters": clusters}
     return results
+
+
+def finite_round(value: float, decimals: int) -> float | None:
+    return round(float(value), decimals) if np.isfinite(value) else None
+
+
+def silhouette(matrix: np.ndarray, labels: np.ndarray) -> float | None:
+    if len(np.unique(labels)) < 2:
+        return None
+    try:
+        return round(float(silhouette_score(matrix, labels, sample_size=min(1000, len(labels)), random_state=RANDOM_STATE)), 4)
+    except ValueError:
+        return round(float(silhouette_score(matrix, labels)), 4)
 
 
 @lru_cache(maxsize=1)
@@ -229,7 +257,7 @@ def pca_result() -> dict[str, Any]:
     scores = pca.fit_transform(matrix)
     points = pd.DataFrame({
         "pc1": scores[:, 0], "pc2": scores[:, 1],
-        "target": pd.to_numeric(frame["target"], errors="coerce").fillna(0).astype(int),
+        "target": pd.to_numeric(frame["target"], errors="coerce").where(lambda values: values.isin([0, 1])),
         "source": frame["data_source"].fillna("Unknown").astype(str),
     })
     if len(points) > MAX_PLOT_ROWS:
@@ -237,42 +265,57 @@ def pca_result() -> dict[str, Any]:
     return {
         "sample_size": int(len(frame)),
         "plot_size": int(len(points)),
-        "explained_variance_ratio": [round(float(v), 4) for v in pca.explained_variance_ratio_],
-        "points": points.round(4).to_dict(orient="records"),
+        "explained_variance_ratio": [finite_round(v, 4) for v in pca.explained_variance_ratio_],
+        "points": points.round(4).replace({np.nan: None}).to_dict(orient="records"),
     }
+
+
+def load_model(path: Path):
+    import joblib
+
+    artifact = joblib.load(path)
+    if isinstance(artifact, dict) and "pipeline" in artifact:
+        return artifact["pipeline"], artifact.get("risk_policy")
+    return artifact, None
+
+
+def tree_inputs(model, frame: pd.DataFrame):
+    if hasattr(model, "steps"):
+        return model.steps[-1][1], model[:-1].transform(frame)
+    return model, frame
 
 
 def feature_importance() -> dict[str, Any]:
     """Prefer saved tree-model importances; fall back to labeled MI association."""
-    import joblib
-
     from sklearn.feature_selection import mutual_info_classif
 
     frame = dataset()
     candidate_files = ["xgboost.joblib", "lightgbm.joblib"]
     load_notes: list[str] = []
+    models = {}
     for filename in candidate_files:
         path = OUTPUT_DIR / filename
         if not path.is_file():
             continue
         try:
-            model = joblib.load(path)
-            values = getattr(model, "feature_importances_", None)
-            if values is None and hasattr(model, "named_steps"):
-                last = list(model.named_steps.values())[-1]
-                values = getattr(last, "feature_importances_", None)
+            model, _ = load_model(path)
+            tree, transformed = tree_inputs(model, model_features(frame.head(1)))
+            values = getattr(tree, "feature_importances_", None)
             if values is None:
                 load_notes.append(f"{filename} loaded but exposes no tree feature_importances_.")
                 continue
-            raw_names = list(getattr(model, "feature_names_in_", []))
+            raw_names = list(getattr(transformed, "columns", getattr(tree, "feature_names_in_", [])))
             if len(raw_names) != len(values):
                 raw_names = [f"Feature {i + 1}" for i in range(len(values))]
             items = [{"feature": str(name), "importance": float(value)} for name, value in zip(raw_names, values)]
             items.sort(key=lambda item: item["importance"], reverse=True)
-            return {"method": f"Saved model: {filename}", "interpretation": "Model-reported tree importance; association is not causation.", "items": items[:15], "note": None}
+            models[path.stem] = items
         except Exception as exc:
             load_notes.append(f"{filename} could not be loaded in this environment: {type(exc).__name__}.")
 
+    if models:
+        primary = next(iter(models))
+        return {"method": f"Saved model: {primary}", "items": models[primary], "models": models, "note": " ".join(load_notes)}
     matrix, names = _feature_matrix(frame)
     target = pd.to_numeric(frame["target"], errors="coerce").fillna(0).astype(int).to_numpy()
     sample_indices = np.arange(len(target))
@@ -308,8 +351,8 @@ def explain_prediction(record_id: int, model_name: str = "xgboost") -> dict[str,
     record = frame.iloc[record_id]
     base = {
         "record_id": int(record_id), "model": model_name,
-        "dropout_probability": float(record["dropout_probability"]),
-        "risk_level": str(record["risk_level"]),
+        "dropout_probability": None,
+        "risk_level": None,
         "student_features": {
             name: (None if pd.isna(record[name]) else _category_label(name, record[name]) if name in CATEGORY_LABELS else record[name].item() if hasattr(record[name], "item") else record[name])
             for name in FEATURES
@@ -318,25 +361,31 @@ def explain_prediction(record_id: int, model_name: str = "xgboost") -> dict[str,
     if not path.is_file():
         return {**base, "available": False, "method": None, "values": [], "message": f"Saved {model_name} artifact was not found."}
     try:
-        import joblib
+        model, policy = load_model(path)
+        row = model_features(frame.iloc[[record_id]])
+        probability = float(model.predict_proba(row)[0, 1])
+        base.update(dropout_probability=probability, risk_level=band(probability, policy) if policy else None)
         import shap
 
-        model = joblib.load(path)
-        row = pd.DataFrame([{name: record[name] for name in FEATURES}])
-        explainer = shap.TreeExplainer(model)
-        explanation = explainer(row)
+        tree, transformed = tree_inputs(model, row)
+        explanation = shap.TreeExplainer(tree)(transformed)
         values = np.asarray(explanation.values)
         if values.ndim == 3:
             values = values[0, :, -1]
         elif values.ndim == 2:
             values = values[0]
         values = np.asarray(values).reshape(-1)
-        names = list(getattr(explanation, "feature_names", None) or FEATURES)
+        names = list(getattr(transformed, "columns", FEATURES))
         if len(names) != len(values):
             names = [f"Feature {i + 1}" for i in range(len(values))]
         items = [{"feature": str(name), "shap_value": float(value), "direction": "increases" if value > 0 else "decreases"} for name, value in zip(names, values)]
         items.sort(key=lambda item: abs(item["shap_value"]), reverse=True)
-        return {**base, "available": True, "method": "SHAP TreeExplainer", "values": items, "message": "Positive and negative values show contribution direction in the model's output scale."}
+        baseline = float(np.asarray(explanation.base_values).reshape(-1)[-1])
+        return {
+            **base, "available": True, "method": "SHAP TreeExplainer", "values": items,
+            "risk_policy": policy, "base_value": baseline, "output_scale": "raw margin",
+            "message": "The baseline and feature contributions add up to the model's raw dropout score.",
+        }
     except Exception as exc:
         return {**base, "available": False, "method": None, "values": [], "message": f"SHAP explanation could not be produced in this environment ({type(exc).__name__}). Check the model artifact/runtime compatibility and SHAP installation."}
 
@@ -349,7 +398,41 @@ def report_data() -> dict[str, Any]:
         "model_comparison": comparison(),
         "data_quality": quality(),
         "clustering": cluster_results(),
+        "pca": {key: value for key, value in pca_result().items() if key != "points"},
+        "feature_importance": feature_importance(),
+        "explainability": global_explanations(),
     }
+
+
+def global_explanations() -> dict[str, Any]:
+    """Aggregate mean absolute SHAP values without exporting individual records."""
+    frame = predictions()
+    sample = model_features(frame.sample(n=min(100, len(frame)), random_state=RANDOM_STATE))
+    results = {}
+    for name in ("xgboost", "lightgbm"):
+        path = OUTPUT_DIR / f"{name}.joblib"
+        if not path.is_file():
+            results[name] = {"available": False, "reason": "Model artifact unavailable."}
+            continue
+        try:
+            import shap
+
+            model, policy = load_model(path)
+            tree, transformed = tree_inputs(model, sample)
+            explanation = shap.TreeExplainer(tree)(transformed)
+            values = np.asarray(explanation.values)
+            if values.ndim == 3:
+                values = values[:, :, -1]
+            importance = np.abs(values).mean(axis=0)
+            names = getattr(transformed, "columns", FEATURES)
+            items = sorted(zip(names, importance), key=lambda item: item[1], reverse=True)
+            results[name] = {
+                "available": True, "sample_size": len(sample), "risk_policy": policy,
+                "features": [{"feature": str(feature), "mean_absolute_shap": float(score)} for feature, score in items],
+            }
+        except Exception as exc:
+            results[name] = {"available": False, "reason": type(exc).__name__}
+    return results
 
 
 def serialize_json(value: dict[str, Any]) -> str:

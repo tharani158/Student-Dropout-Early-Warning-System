@@ -9,6 +9,8 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import analytics_service as service
+from .charts import report_chart
+from .storage import save_snapshot
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -107,11 +109,19 @@ def analytics_explain(record_id: int, model: str = Query(default="xgboost")) -> 
 
 
 @router.get("/api/analytics/report")
-def analytics_report(format: str = Query(default="json", pattern="^(json|csv)$")) -> Response:
+def analytics_report(format: str = Query(default="json", pattern="^(json|csv|svg)$")) -> Response:
     try:
         report = service.report_data()
+        serialized = service.serialize_json(report)
+        persisted = save_snapshot(serialized)
+        headers = {
+            "Content-Disposition": f"attachment; filename=student_dropout_analytics_report.{format}",
+            "X-Analytics-Persisted": str(persisted).lower(),
+        }
         if format == "json":
-            return Response(service.serialize_json(report), media_type="application/json", headers={"Content-Disposition": "attachment; filename=student_dropout_analytics_report.json"})
+            return Response(serialized, media_type="application/json", headers=headers)
+        if format == "svg":
+            return Response(report_chart(report), media_type="image/svg+xml", headers=headers)
         rows = []
         rows.append({"section": "dataset", "name": "record_count", "value": report["summary"]["record_count"]})
         rows.append({"section": "dataset", "name": "dropout_rate_percent", "value": report["summary"]["dropout_rate"]})
@@ -120,6 +130,10 @@ def analytics_report(format: str = Query(default="json", pattern="^(json|csv)$")
             for key, value in entry.items():
                 if key != "Model":
                     rows.append({"section": "model_comparison", "name": f"{entry['Model']} - {key}", "value": value})
+        for entry in report["model_comparison"]["cross_validation"]:
+            for key, value in entry.items():
+                if key != "Model":
+                    rows.append({"section": "cross_validation", "name": f"{entry['Model']} - {key}", "value": value})
         for candidate in report["clustering"]["cluster_count_diagnostics"]:
             for metric_name in ("inertia", "silhouette", "davies_bouldin"):
                 rows.append({"section": "cluster_count_selection", "name": f"k_{candidate['clusters']}_{metric_name}", "value": candidate[metric_name]})
@@ -128,12 +142,25 @@ def analytics_report(format: str = Query(default="json", pattern="^(json|csv)$")
                 rows.append({"section": algorithm, "name": metric_name, "value": metric_value})
             for cluster in result["clusters"]:
                 rows.append({"section": algorithm, "name": f"cluster_{cluster['cluster']}_dropout_rate_percent", "value": cluster["dropout_rate"]})
+        for index, fraction in enumerate(report["pca"]["explained_variance_ratio"], 1):
+            rows.append({"section": "PCA", "name": f"PC{index}_explained_variance_ratio", "value": fraction})
+        importance = report["feature_importance"]
+        for name, items in importance.get("models", {importance["method"]: importance["items"]}).items():
+            for item in items:
+                rows.append({"section": f"feature_importance_{name}", "name": item["feature"], "value": item["importance"]})
+        for name, result in report["explainability"].items():
+            policy = result.get("risk_policy")
+            if policy:
+                for key in ("low_risk_max_exclusive", "medium_risk_max_exclusive"):
+                    rows.append({"section": f"risk_policy_{name}", "name": key, "value": policy[key]})
+            for item in result.get("features", []):
+                rows.append({"section": f"mean_absolute_shap_{name}", "name": item["feature"], "value": item["mean_absolute_shap"]})
         content = pd.DataFrame(rows).to_csv(index=False)
-        return Response(content, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=student_dropout_analytics_report.csv"})
+        return Response(content, media_type="text/csv", headers=headers)
     except service.AnalyticsDataError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Report generation failed: {type(exc).__name__}: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"Report generation failed ({type(exc).__name__}).") from exc
 
 
 app.include_router(router)

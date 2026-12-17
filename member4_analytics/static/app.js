@@ -1,7 +1,7 @@
 const state = { summary: null, comparison: null, clusters: null, pca: null, predictions: null, importance: null };
 const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = (value, digits = 3) => Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '—';
+const fmt = (value, digits = 3) => value != null && Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '—';
 const num = (value) => new Intl.NumberFormat().format(Number(value || 0));
 
 async function getJson(path) {
@@ -135,6 +135,9 @@ function renderTables() {
 }
 
 function renderPredictions() {
+  const total = state.predictions?.total ?? 0;
+  $('record-id').max = Math.max(0, total - 1);
+  $('prediction-total').textContent = `${num(total)} saved predictions`;
   if (!state.predictions?.records?.length) return;
   const columns = ['record_id','age','gender','scholarship','dropout_probability','risk_level','actual_dropout'].map(key => ({key,label:key.replaceAll('_',' ')}));
   const riskFormatter = value => `<span class="risk-badge ${String(value).toLowerCase().split(' ')[0]}">${esc(value)}</span>`;
@@ -152,9 +155,12 @@ async function loadImportance() {
     state.importance = await getJson('/api/analytics/feature-importance');
     $('importance-method').textContent = state.importance.method;
     $('importance-note').textContent = state.importance.note || state.importance.interpretation || '';
-    const items = state.importance.items || [];
-    const max = Math.max(1e-9, ...items.map(item => Number(item.importance)));
-    $('importance-chart').innerHTML = items.slice(0,10).map((item,index) => `<div class="chart-row small"><span>${esc(item.feature)}</span><div class="bar-track"><div class="bar-fill" style="width:${Number(item.importance)/max*100}%;background:${index===0?'#1d9986':'#78b9ad'}"></div></div><span class="bar-value">${fmt(item.importance,3)}</span></div>`).join('');
+    const models = state.importance.models || {'': state.importance.items || []};
+    $('importance-chart').innerHTML = Object.entries(models).map(([model, items]) => {
+      const max = Math.max(1e-9, ...items.map(item => Number(item.importance)));
+      const bars = items.slice(0, 10).map(item => `<div class="chart-row small"><span>${esc(item.feature)}</span><div class="bar-track"><div class="bar-fill" style="width:${Number(item.importance) / max * 100}%"></div></div><span class="bar-value">${fmt(item.importance, 3)}</span></div>`).join('');
+      return (model ? `<h3>${esc(model)}</h3>` : '') + bars;
+    }).join('');
   } catch (error) { $('importance-chart').innerHTML = `<p class="empty-state">${esc(error.message)}</p>`; }
 }
 
@@ -187,8 +193,9 @@ async function loadPca() {
 function renderPca() {
   if (!state.pca) return;
   const data = state.pca;
-  $('pc1-variance').textContent = `${fmt(data.explained_variance_ratio[0]*100,1)}%`;
-  $('pc2-variance').textContent = `${fmt(data.explained_variance_ratio[1]*100,1)}%`;
+  const percentage = value => value == null ? '—' : `${fmt(value * 100, 1)}%`;
+  $('pc1-variance').textContent = percentage(data.explained_variance_ratio[0]);
+  $('pc2-variance').textContent = percentage(data.explained_variance_ratio[1]);
   $('pca-point-count').textContent = num(data.plot_size);
   const points = data.points || [];
   if (!points.length) { $('pca-chart').innerHTML = '<p class="empty-state" style="padding:20px">No PCA coordinates available.</p>'; return; }
@@ -198,12 +205,14 @@ function renderPca() {
   const xscale=x=>pad.l+(x-xmin)/(xmax-xmin||1)*(width-pad.l-pad.r);
   const yscale=y=>height-pad.b-(y-ymin)/(ymax-ymin||1)*(height-pad.t-pad.b);
   const colorKey=$('pca-color').value;
-  const sourceColors={kaggle:'#4e83ec',uci:'#e2a443',Unknown:'#91a0a4'};
-  const color=p=>colorKey==='target'?(Number(p.target)===1?'#e66f65':'#4e83ec'):(sourceColors[p.source]||'#8e6ae6');
-  const circles=points.map(p=>`<circle class="pca-point" cx="${xscale(p.pc1).toFixed(1)}" cy="${yscale(p.pc2).toFixed(1)}" r="3.2" fill="${color(p)}"><title>PC1 ${fmt(p.pc1,2)}, PC2 ${fmt(p.pc2,2)}, ${colorKey==='target'?(Number(p.target)?'Dropout':'Retained'):esc(p.source)}</title></circle>`).join('');
+  const outcome = point => point.target === 1 ? 'Dropout' : point.target === 0 ? 'No recorded dropout' : 'Unknown';
+  const label = colorKey === 'target' ? outcome : point => point.source;
+  const colors = ['#4e83ec', '#e66f65', '#e2a443', '#8e6ae6'];
+  const groups = [...new Set(points.map(label))].sort();
+  const palette = new Map(groups.map((group, index) => [group, colors[index % colors.length]]));
+  const circles=points.map(p=>`<circle class="pca-point" cx="${xscale(p.pc1).toFixed(1)}" cy="${yscale(p.pc2).toFixed(1)}" r="3.2" fill="${palette.get(label(p))}"><title>PC1 ${fmt(p.pc1,2)}, PC2 ${fmt(p.pc2,2)}, ${esc(label(p))}</title></circle>`).join('');
   $('pca-chart').innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="PCA scatter plot"><line class="axis-line" x1="${pad.l}" y1="${height-pad.b}" x2="${width-pad.r}" y2="${height-pad.b}"/><line class="axis-line" x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${height-pad.b}"/><text class="axis-label" x="${width/2}" y="${height-9}" text-anchor="middle">Principal component 1</text><text class="axis-label" transform="translate(14 ${height/2}) rotate(-90)" text-anchor="middle">Principal component 2</text>${circles}</svg>`;
-  const legend=colorKey==='target'?[['#4e83ec','Retained'],['#e66f65','Dropout']]:Object.entries(sourceColors).filter(([key])=>points.some(p=>p.source===key)).map(([c,label])=>[c,label]);
-  $('pca-legend').innerHTML=legend.map(([c,label])=>`<span><i class="legend-dot" style="background:${c}"></i>${esc(label)}</span>`).join('');
+  $('pca-legend').innerHTML=[...palette].map(([label, color])=>`<span><i class="legend-dot" style="background:${color}"></i>${esc(label)}</span>`).join('');
 }
 
 async function loadExplanation() {
@@ -231,8 +240,9 @@ function renderExplanation(result) {
   if (result.available && result.values?.length) {
     const max=Math.max(1e-9,...result.values.map(item=>Math.abs(Number(item.shap_value))));
     body=result.values.map(item=>`<div class="shap-item"><span>${esc(item.feature)}</span><div class="shap-track"><i class="shap-zero"></i><i class="shap-fill ${Number(item.shap_value)>=0?'positive':'negative'}" style="width:${Math.abs(Number(item.shap_value))/max*48}%"></i></div><span class="shap-value">${fmt(item.shap_value,4)}</span></div>`).join('');
-  } else body=`<div class="notice subtle">${esc(result.message)}</div><p class="method-note">The predicted probability and risk label are taken from the saved prediction CSV. No SHAP values are fabricated when the model or its explanation runtime is unavailable.</p>`;
-  box.innerHTML=`<div class="prediction-summary"><span class="prediction-pill">Record <b>#${num(result.record_id)}</b></span><span class="prediction-pill">Dropout probability <b>${fmt(Number(result.dropout_probability)*100,1)}%</b></span><span class="risk-badge ${riskClass}">${esc(result.risk_level)}</span><span class="prediction-pill">Model <b>${esc(result.model)}</b></span></div><div class="prediction-summary">${features}</div><h3>${esc(result.method||'Explanation status')}</h3><p class="method-note">${esc(result.message)}</p>${body}`;
+  }
+  const probability = result.dropout_probability == null ? 'Unavailable' : `${fmt(result.dropout_probability * 100, 1)}%`;
+  box.innerHTML=`<div class="prediction-summary"><span class="prediction-pill">Record <b>#${num(result.record_id)}</b></span><span class="prediction-pill">Dropout probability <b>${probability}</b></span><span class="risk-badge ${riskClass}">${esc(result.risk_level ?? 'Risk band unavailable')}</span><span class="prediction-pill">Model <b>${esc(result.model)}</b></span></div><div class="prediction-summary">${features}</div><h3>${esc(result.method||'Explanation status')}</h3><p class="method-note">${esc(result.message)}</p>${body}`;
 }
 
 refreshAll();
