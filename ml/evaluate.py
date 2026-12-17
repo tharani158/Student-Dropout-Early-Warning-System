@@ -64,6 +64,7 @@ def compute_classification_metrics(
     """Compute comprehensive binary classification metrics and confusion matrix."""
     cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
     tn, fp, fn, tp = [int(x) for x in cm.ravel()]
+    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0.0
     report_dict = classification_report(
         y_true, y_pred,
         labels=[0, 1],
@@ -81,6 +82,7 @@ def compute_classification_metrics(
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
         "precision_dropout": round(float(precision_score(y_true, y_pred, pos_label=1, zero_division=0)), 4),
         "recall_dropout": round(float(recall_score(y_true, y_pred, pos_label=1, zero_division=0)), 4),
+        "specificity": round(float(specificity), 4),
         "f1_dropout": round(float(f1_score(y_true, y_pred, pos_label=1, zero_division=0)), 4),
         "f1_macro": round(float(f1_score(y_true, y_pred, average="macro", zero_division=0)), 4),
         "roc_auc": round(float(roc_auc_score(y_true, y_proba)), 4),
@@ -206,6 +208,7 @@ def evaluate_models(
             "accuracy": metrics["accuracy"],
             "precision_dropout": metrics["precision_dropout"],
             "recall_dropout": metrics["recall_dropout"],
+            "specificity": metrics["specificity"],
             "f1_dropout": metrics["f1_dropout"],
             "f1_macro": metrics["f1_macro"],
             "roc_auc": metrics["roc_auc"],

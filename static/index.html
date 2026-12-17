@@ -6,7 +6,7 @@
 </head>
 <body>
   <aside class="sidebar"><div class="brand"><span class="brand-icon">E</span><div><b>EduGuard</b><small>EARLY WARNING SYSTEM</small></div></div>
-    <p class="nav-title">WORKSPACE</p><a class="nav active" href="#management" data-page="management">▦ &nbsp; Dataset management</a><a class="nav" href="#validation" data-page="validation">◌ &nbsp; Validation results</a><a class="nav" href="#integration" data-page="integration">⇄ &nbsp; Integration status</a><a class="nav" href="/analytics">◉ &nbsp; Analytics &amp; reports</a>
+    <p class="nav-title">WORKSPACE</p><a class="nav active" href="#management" data-page="management">▦ &nbsp; Dataset management</a><a class="nav" href="#validation" data-page="validation">◌ &nbsp; Validation results</a><a class="nav" href="#integration" data-page="integration">⇄ &nbsp; Integration status</a><a class="nav" href="#prediction" data-page="prediction">◈ &nbsp; Dropout prediction</a><a class="nav" href="/analytics">◉ &nbsp; Analytics &amp; reports</a>
     <div class="profile"><div class="avatar">TS</div><div><b>Tharaniyan S.</b><small>Member 2 · Data pipeline</small></div></div>
   </aside>
   <main><header><div><p class="eyebrow">DATA WORKSPACE / MEMBER 2</p><h1>Dataset management</h1><p class="subtitle">Upload, inspect and prepare student datasets for machine learning.</p></div><span class="api-pill"><i></i> API connected</span></header>
@@ -19,6 +19,31 @@
     <section class="panel preview-panel"><div class="section-heading"><div><p class="eyebrow">DATA PREVIEW</p><h2 id="preview-title">Select a dataset to preview</h2></div><select id="preview-select"><option value="">Choose dataset</option></select></div><div class="table-wrap"><table id="preview-table"></table></div></section></div>
     <div class="page" id="page-validation"><section class="panel"><div class="section-heading"><div><p class="eyebrow">DATA QUALITY</p><h2>Validation results</h2><p>Missing data, duplicate rows, column types and validation warnings.</p></div><select id="validation-select"><option value="">Choose dataset</option></select></div><div id="validation-results" class="validation-grid"><div class="empty">Choose an uploaded dataset to see validation details.</div></div></section></div>
     <div class="page" id="page-integration"><section class="panel"><div class="section-heading"><div><p class="eyebrow">STEP 03</p><h2>Feature integration</h2><p>Rows are concatenated after mapping. Student records are never joined by row number.</p></div></div><div class="integrate-form"><label>Dataset A<select id="dataset-a"><option value="">Select dataset</option></select></label><label>Dataset B<select id="dataset-b"><option value="">Select dataset</option></select></label><label>Target experiment<select id="target-mode"><option value="preserve">Preserve original labels (recommended)</option><option value="binary_dropout">Separate binary dropout target</option></select></label><button id="integrate" class="button primary">Integrate datasets</button></div><div id="integration-result" class="status hidden"></div></section><section class="panel"><p class="eyebrow">INTEGRATION LOG</p><h2>Latest integration run</h2><div id="integration-log" class="empty">No integration run yet.</div><div id="integration-details" class="validation-grid"></div></section></div>
+    <div class="page" id="page-prediction">
+      <section class="panel">
+        <div class="section-heading"><div><p class="eyebrow">MEMBER 3 · END OF YEAR 1</p><h2>Student dropout prediction</h2><p>Predict dropout probability using fitted Logistic Regression or KNN pipelines (UCI binary: Dropout = 1, Graduate = 0).</p></div></div>
+        <form id="predict-form" class="predict-form">
+          <label>Model<select id="pred-model" name="model_name"><option value="logistic_regression">Logistic Regression</option><option value="knn">K-Nearest Neighbours (KNN)</option></select></label>
+          <label>Age at enrollment<input id="pred-age" name="age" type="number" min="15" max="100" step="1" value="20" required></label>
+          <label>Gender (UCI code)<select id="pred-gender" name="gender"><option value="0">0 · Female</option><option value="1" selected>1 · Male</option></select></label>
+          <label>Scholarship holder<select id="pred-scholarship" name="scholarship"><option value="0" selected>0 · No</option><option value="1">1 · Yes</option></select></label>
+          <label>Parental education code (1–44)<input id="pred-parental" name="parental_education" type="number" min="1" max="44" step="1" value="3" required></label>
+          <label>Overall academic score (0–20)<input id="pred-overall" name="overall_academic_score" type="number" min="0" max="20" step="0.01" value="12.5" required></label>
+          <label>Latest semester score (0–20)<input id="pred-latest" name="latest_semester_score" type="number" min="0" max="20" step="0.01" value="11.8" required></label>
+          <label>Score trend (Sem 2 − Sem 1)<input id="pred-trend" name="score_trend" type="number" min="-20" max="20" step="0.01" value="-0.7" required></label>
+          <label>Engagement rate proxy (0–1)<input id="pred-engagement" name="engagement_rate" type="number" min="0" max="1" step="0.01" value="0.75"></label>
+          <label>Financial stress flag<select id="pred-financial" name="financial_stress_flag"><option value="0">0 · No stress</option><option value="1" selected>1 · Debtor / Late fees</option></select></label>
+          <div class="predict-actions"><button type="submit" id="predict-btn" class="button primary">Predict dropout risk</button></div>
+        </form>
+        <div id="predict-status" class="status hidden"></div>
+        <div id="predict-output" class="validation-grid predict-output hidden"></div>
+      </section>
+      <section class="panel">
+        <div class="section-heading"><div><p class="eyebrow">MODEL EVALUATION</p><h2>Logistic Regression vs KNN comparison</h2><p>Held-out UCI binary test set (n = 726; Dropout = 284, Graduate = 442). Loaded live from backend.</p></div><button class="button secondary" id="refresh-metrics">↻ &nbsp; Refresh metrics</button></div>
+        <div class="table-wrap"><table id="ml-comparison-table"><thead></thead><tbody></tbody></table></div>
+        <div id="ml-plots-grid" class="plots-grid"></div>
+      </section>
+    </div>
     <footer>EduGuard · Student Dropout Early-Warning System <span>Dataset module · Member 2</span></footer>
   </main><script src="/static/app.js"></script>
 </body></html>

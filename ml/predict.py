@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -20,15 +21,20 @@ MODEL_ALIASES = {
 REQUIRED_INPUT_FIELDS = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 
 
+@lru_cache(maxsize=4)
+def _load_cached_pipeline(resolved_path: str):
+    return joblib.load(resolved_path)
+
+
 def load_model(model_name: str = "logistic_regression", models_dir: Path = DEFAULT_MODELS_DIR):
-    """Load a saved complete sklearn Pipeline (preprocessor + classifier)."""
+    """Load a saved complete sklearn Pipeline (preprocessor + classifier) with in-process caching."""
     key = model_name.strip().lower()
     if key not in MODEL_ALIASES:
         raise ValueError(f"Unsupported model '{model_name}'. Choose from: {sorted(MODEL_ALIASES.keys())}")
-    model_path = models_dir / MODEL_ALIASES[key]
+    model_path = (models_dir / MODEL_ALIASES[key]).resolve()
     if not model_path.is_file():
         raise FileNotFoundError(f"Saved model pipeline not found at {model_path}. Run training first.")
-    return joblib.load(model_path)
+    return _load_cached_pipeline(str(model_path))
 
 
 def validate_student_record(record: dict[str, Any]) -> pd.DataFrame:

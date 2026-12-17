@@ -110,6 +110,10 @@
       "unconfirmed_timestamp_documented": [
         "financial_stress_flag (derived from Debtor and Tuition fees up to date; UCI documentation does not specify exact intra-year update timestamp, assumed available by End of Year 1 administrative checkpoint)"
       ],
+      "feature_mapping_caveats": [
+        "engagement_rate is a non-evaluation proxy (1 - unevaluated/enrolled in 2nd sem), not physical attendance.",
+        "parental_education uses max(Mother's qualification, Father's qualification) from config/feature_mapping.json; UCI qualification codes (1-44) are non-monotonic IDs, so max() selects the larger code rather than true educational hierarchy. Treated as nominal categorical via OneHotEncoder rather than continuous ordinal."
+      ],
       "excluded_post_year_1_or_leakage": [
         "target_original",
         "target_binary_dropout",

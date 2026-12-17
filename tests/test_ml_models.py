@@ -104,7 +104,7 @@ class MLModelsTests(unittest.TestCase):
         for model_key in ("Logistic Regression", "KNN"):
             self.assertIn(model_key, metrics)
             m = metrics[model_key]
-            for metric_name in ("accuracy", "precision_dropout", "recall_dropout", "f1_dropout", "roc_auc", "pr_auc"):
+            for metric_name in ("accuracy", "precision_dropout", "recall_dropout", "specificity", "f1_dropout", "roc_auc", "pr_auc"):
                 self.assertGreaterEqual(m[metric_name], 0.0)
                 self.assertLessEqual(m[metric_name], 1.0)
             cm = m["confusion_matrix"]
@@ -137,6 +137,50 @@ class MLModelsTests(unittest.TestCase):
         # Invalid model name -> ValueError
         with self.assertRaisesRegex(ValueError, "Unsupported model"):
             predict_student_dropout(self.sample_record, model_name="random_forest")
+
+    def test_ml_fastapi_endpoints_and_ui_served(self):
+        from fastapi.testclient import TestClient
+        from main import app
+
+        client = TestClient(app)
+
+        # Health & UI
+        self.assertEqual(client.get("/api/health").status_code, 200)
+        html = client.get("/").text
+        self.assertIn("page-prediction", html)
+
+        # Model info
+        models_resp = client.get("/api/ml/models")
+        self.assertEqual(models_resp.status_code, 200)
+        models_data = models_resp.json()
+        self.assertTrue(models_data["models"]["logistic_regression"]["available"])
+        self.assertTrue(models_data["models"]["knn"]["available"])
+
+        # Metrics & Plots
+        metrics_resp = client.get("/api/ml/metrics")
+        self.assertEqual(metrics_resp.status_code, 200)
+        metrics_data = metrics_resp.json()
+        self.assertIn("Logistic Regression", metrics_data["metrics"])
+        self.assertIn("KNN", metrics_data["metrics"])
+        self.assertEqual(client.get("/api/ml/plots/roc_curves.png").status_code, 200)
+        self.assertEqual(client.get("/api/ml/plots/not_a_plot.png").status_code, 404)
+
+        # Valid prediction for both models
+        for model_name in ("logistic_regression", "knn"):
+            resp = client.post("/api/ml/predict", json={"model_name": model_name, **self.sample_record})
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()
+            self.assertEqual(body["model_used"], model_name)
+            self.assertIn(body["predicted_class"], (0, 1))
+            self.assertAlmostEqual(body["dropout_probability"] + body["graduate_probability"], 1.0, places=5)
+
+        # Invalid model name -> 422
+        bad_model = client.post("/api/ml/predict", json={"model_name": "svm", **self.sample_record})
+        self.assertEqual(bad_model.status_code, 422)
+
+        # Out-of-range age -> 422
+        bad_age = dict(self.sample_record, age=5)
+        self.assertEqual(client.post("/api/ml/predict", json={"model_name": "knn", **bad_age}).status_code, 422)
 
 
 if __name__ == "__main__":
