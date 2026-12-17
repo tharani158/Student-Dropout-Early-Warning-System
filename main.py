@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +20,30 @@ from pipeline import (
 )
 from member4_analytics.main import router as member4_analytics_router
 from ml.api import router as ml_router
+from ml.db import DatabaseError, get_session_factory, init_db
+from ml.db_service import sync_existing_artifacts_to_db
+
+logger = logging.getLogger("eduguard")
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 META_FILE = DATA_DIR / "metadata.json"
 
-app = FastAPI(title="EduGuard Dataset Management API", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        init_db()
+        Session = get_session_factory()
+        with Session() as session:
+            sync_existing_artifacts_to_db(session)
+    except DatabaseError as exc:
+        logger.warning("Database initialization skipped/unavailable on startup: %s", exc)
+    yield
+
+
+app = FastAPI(title="EduGuard Dataset Management API", version="1.0.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.mount("/member4/static", StaticFiles(directory=BASE_DIR / "member4_analytics" / "static"), name="member4-static")
 app.include_router(member4_analytics_router)

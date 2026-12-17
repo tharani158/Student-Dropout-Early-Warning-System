@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -131,22 +134,51 @@ def train_knn(
     }
 
 
+def _atomic_joblib_dump(obj: Any, target_path: Path) -> None:
+    """Write joblib artifact to a temporary file and atomically replace target_path."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".joblib", dir=str(target_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        joblib.dump(obj, tmp_path)
+        os.replace(tmp_path, target_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
 def train_all_models(
     exp_dir: Path = DEFAULT_UCI_EXP_DIR,
     models_dir: Path = DEFAULT_MODELS_DIR,
     seed: int = RANDOM_SEED,
+    persist_to_db: bool = True,
+    version_suffix: str | None = None,
 ) -> dict[str, Any]:
-    """Train both Logistic Regression and KNN on identical training splits and save pipelines."""
+    """Train both Logistic Regression and KNN on identical training splits, save versioned pipelines,
+    atomically update active artifacts, and optionally register versions in PostgreSQL.
+    """
     X_train, y_train = load_training_data(exp_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
+    versions_dir = models_dir / "versions"
+    versions_dir.mkdir(parents=True, exist_ok=True)
 
     lr_pipeline, lr_info = train_logistic_regression(X_train, y_train, seed=seed)
     knn_pipeline, knn_info = train_knn(X_train, y_train, seed=seed)
 
+    stamp = version_suffix or datetime.now(timezone.utc).strftime("v%Y%m%d-%H%M%S")
+    lr_tag = f"lr-uci-{stamp}"
+    knn_tag = f"knn-uci-{stamp}"
+
+    lr_version_path = versions_dir / f"{lr_tag}.joblib"
+    knn_version_path = versions_dir / f"{knn_tag}.joblib"
+    _atomic_joblib_dump(lr_pipeline, lr_version_path)
+    _atomic_joblib_dump(knn_pipeline, knn_version_path)
+
     lr_path = models_dir / "logistic_regression_uci_binary.joblib"
     knn_path = models_dir / "knn_uci_binary.joblib"
-    joblib.dump(lr_pipeline, lr_path)
-    joblib.dump(knn_pipeline, knn_path)
+    _atomic_joblib_dump(lr_pipeline, lr_path)
+    _atomic_joblib_dump(knn_pipeline, knn_path)
 
     metadata = {
         "dataset": "UCI Student Dropout (Binary: Dropout=1, Graduate=0, Enrolled=excluded)",
@@ -156,16 +188,56 @@ def train_all_models(
         "input_features": list(X_train.columns),
         "models": {
             "logistic_regression": {
+                "version_tag": lr_tag,
                 "path": str(lr_path.relative_to(BASE_DIR)) if lr_path.is_relative_to(BASE_DIR) else str(lr_path),
+                "versioned_path": str(lr_version_path.relative_to(BASE_DIR)) if lr_version_path.is_relative_to(BASE_DIR) else str(lr_version_path),
                 **lr_info,
             },
             "knn": {
+                "version_tag": knn_tag,
                 "path": str(knn_path.relative_to(BASE_DIR)) if knn_path.is_relative_to(BASE_DIR) else str(knn_path),
+                "versioned_path": str(knn_version_path.relative_to(BASE_DIR)) if knn_version_path.is_relative_to(BASE_DIR) else str(knn_version_path),
                 **knn_info,
             },
         },
     }
     (models_dir / "training_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+    if persist_to_db:
+        try:
+            from ml.db import check_db_connection, get_session_factory, init_db
+            from ml.db_service import register_model_version
+
+            if check_db_connection()["connected"]:
+                init_db()
+                Session = get_session_factory()
+                with Session() as session:
+                    register_model_version(
+                        session,
+                        version_tag=lr_tag,
+                        model_name="logistic_regression",
+                        artifact_path=metadata["models"]["logistic_regression"]["versioned_path"],
+                        hyperparameters=lr_info["best_params"],
+                        cv_roc_auc=lr_info["best_cv_roc_auc"],
+                        train_rows=int(len(X_train)),
+                        random_seed=seed,
+                        activate=True,
+                    )
+                    register_model_version(
+                        session,
+                        version_tag=knn_tag,
+                        model_name="knn",
+                        artifact_path=metadata["models"]["knn"]["versioned_path"],
+                        hyperparameters=knn_info["best_params"],
+                        cv_roc_auc=knn_info["best_cv_roc_auc"],
+                        train_rows=int(len(X_train)),
+                        random_seed=seed,
+                        activate=True,
+                    )
+        except Exception:
+            # Never crash CLI training if optional DB env is absent; API caller handles DB explicitly
+            pass
+
     return metadata
 
 

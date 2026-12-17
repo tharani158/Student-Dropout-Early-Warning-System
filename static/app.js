@@ -73,13 +73,15 @@ if (predictForm) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      statusBox(status, `Prediction complete (${res.prediction_timeframe}).`);
+      statusBox(status, `Prediction #${res.prediction_id} saved (${res.prediction_timeframe}).`);
       output.classList.remove('hidden');
       output.innerHTML = `
         <div class="validation-item"><b>Predicted Outcome</b><small>${escapeHtml(res.predicted_label)} (class ${res.predicted_class})</small></div>
+        <div class="validation-item"><b>Risk Level</b><small>${riskBadgeHtml(res.risk_level)}</small></div>
         <div class="validation-item"><b>Dropout Probability</b><small>${(res.dropout_probability * 100).toFixed(2)}% (${res.dropout_probability})</small></div>
         <div class="validation-item"><b>Graduate Probability</b><small>${(res.graduate_probability * 100).toFixed(2)}% (${res.graduate_probability})</small></div>
-        <div class="validation-item"><b>Model Used</b><small>${escapeHtml(res.model_used)}</small></div>
+        <div class="validation-item"><b>Model &amp; Version</b><small>${escapeHtml(res.model_used)} · ${escapeHtml(res.model_version)}</small></div>
+        <div class="validation-item"><b>Record ID</b><small>#${res.prediction_id}</small></div>
       `;
     } catch (err) {
       statusBox(status, err.message, true);
@@ -88,6 +90,81 @@ if (predictForm) {
     }
   });
 }
+
+function riskBadgeHtml(level) {
+  const norm = String(level || '').toLowerCase();
+  const cls = norm.includes('high') ? 'high' : (norm.includes('medium') ? 'medium' : 'low');
+  return `<span class="risk-badge ${cls}">${escapeHtml(level)}</span>`;
+}
+
+const historyState = { limit: 15, offset: 0, total: 0 };
+
+async function loadPredictionHistory() {
+  const status = $('#history-status');
+  const table = $('#history-table');
+  const empty = $('#history-empty');
+  const info = $('#history-page-info');
+  const prevBtn = $('#history-prev');
+  const nextBtn = $('#history-next');
+  if (!table) return;
+
+  status.classList.remove('hidden');
+  statusBox(status, 'Loading prediction history...');
+  empty.classList.add('hidden');
+
+  const params = new URLSearchParams({
+    limit: String(historyState.limit),
+    offset: String(historyState.offset)
+  });
+  const modelFilter = $('#history-model-filter')?.value;
+  const riskFilter = $('#history-risk-filter')?.value;
+  if (modelFilter) params.set('model_name', modelFilter);
+  if (riskFilter) params.set('risk_level', riskFilter);
+
+  try {
+    const data = await api(`/api/ml/predictions?${params.toString()}`);
+    status.classList.add('hidden');
+    historyState.total = data.total || 0;
+    const records = data.records || [];
+
+    if (!records.length) {
+      table.innerHTML = '';
+      empty.classList.remove('hidden');
+      info.textContent = 'Showing 0 records';
+      prevBtn.disabled = historyState.offset === 0;
+      nextBtn.disabled = true;
+      return;
+    }
+
+    table.innerHTML = `<thead><tr><th>Prediction ID</th><th>Model Name</th><th>Model Version</th><th>Predicted Result</th><th>Dropout Probability</th><th>Risk Level</th><th>Prediction Date</th></tr></thead><tbody>${records.map(r => `<tr><td>#${r.id}</td><td>${escapeHtml(r.model_name)}</td><td>${escapeHtml(r.model_version)}</td><td><b>${escapeHtml(r.predicted_label)}</b></td><td>${(Number(r.dropout_probability) * 100).toFixed(2)}%</td><td>${riskBadgeHtml(r.risk_level)}</td><td>${escapeHtml(new Date(r.created_at).toLocaleString())}</td></tr>`).join('')}</tbody>`;
+
+    const start = historyState.offset + 1;
+    const end = historyState.offset + records.length;
+    info.textContent = `Showing ${start}–${end} of ${historyState.total} records`;
+    prevBtn.disabled = historyState.offset <= 0;
+    nextBtn.disabled = end >= historyState.total;
+  } catch (err) {
+    table.innerHTML = '';
+    statusBox(status, err.message, true);
+    info.textContent = 'Showing 0 records';
+    prevBtn.disabled = true;
+    nextBtn.disabled = true;
+  }
+}
+
+$('#history-refresh')?.addEventListener('click', () => loadPredictionHistory());
+$('#history-model-filter')?.addEventListener('change', () => { historyState.offset = 0; loadPredictionHistory(); });
+$('#history-risk-filter')?.addEventListener('change', () => { historyState.offset = 0; loadPredictionHistory(); });
+$('#history-prev')?.addEventListener('click', () => {
+  historyState.offset = Math.max(0, historyState.offset - historyState.limit);
+  loadPredictionHistory();
+});
+$('#history-next')?.addEventListener('click', () => {
+  if (historyState.offset + historyState.limit < historyState.total) {
+    historyState.offset += historyState.limit;
+    loadPredictionHistory();
+  }
+});
 
 const refreshMetricsBtn = $('#refresh-metrics');
 if (refreshMetricsBtn) refreshMetricsBtn.addEventListener('click', loadMlMetrics);
@@ -100,7 +177,7 @@ $('#dropzone').addEventListener('dragover',e=>{e.preventDefault();e.currentTarge
 $('#dropzone').addEventListener('dragleave',e=>e.currentTarget.style.background='');
 $('#dropzone').addEventListener('drop',e=>{e.preventDefault();e.currentTarget.style.background='';upload(e.dataTransfer.files);});
 $('#refresh').addEventListener('click',refresh);
-document.querySelectorAll('.nav[data-page]').forEach(link=>link.addEventListener('click',e=>{e.preventDefault();document.querySelectorAll('.nav').forEach(n=>n.classList.remove('active'));link.classList.add('active');document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));$(`#page-${link.dataset.page}`).classList.add('active');if(link.dataset.page==='prediction'){loadMlMetrics();}}));
+document.querySelectorAll('.nav[data-page]').forEach(link=>link.addEventListener('click',e=>{e.preventDefault();document.querySelectorAll('.nav').forEach(n=>n.classList.remove('active'));link.classList.add('active');document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));$(`#page-${link.dataset.page}`).classList.add('active');if(link.dataset.page==='prediction'){loadMlMetrics();}if(link.dataset.page==='history'){loadPredictionHistory();}}));
 async function showValidation(id){if(!id)return;const box=$('#validation-results');try{const d=(await api('/api/datasets')).datasets.find(x=>x.id===id);const v=await api(`/api/datasets/${id}/validation`);box.innerHTML=`<div class="validation-item"><b>Dataset</b><small>${escapeHtml(d.filename)} · ${escapeHtml(d.source)}</small></div><div class="validation-item"><b>${v.row_count.toLocaleString()} rows × ${v.column_count} columns</b><small>File size ${(d.size_bytes/1024).toFixed(1)} KB</small></div><div class="validation-item"><b>${v.missing_cells.toLocaleString()} missing cells</b><small>${v.duplicate_rows.toLocaleString()} exact duplicate rows</small></div>${v.columns.map(c=>`<div class="validation-item"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.dtype)} · ${c.missing} missing (${c.missing_percent}%) · ${c.unique} unique</small></div>`).join('')}${v.warnings.map(w=>`<div class="validation-item"><b>Warning</b><small>${escapeHtml(w)}</small></div>`).join('')}`;}catch(e){box.innerHTML=`<div class="empty">${escapeHtml(e.message)}</div>`;}}
 $('#validation-select').addEventListener('change',e=>showValidation(e.target.value));
 api('/api/health').then(()=>{$('.api-pill').innerHTML='<i></i> API connected'}).catch(()=>{$('.api-pill').innerHTML='<i style="background:#d45b51"></i> API offline'});
@@ -162,13 +239,15 @@ if (predictForm) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      statusBox(status, `Prediction complete (${res.prediction_timeframe}).`);
+      statusBox(status, `Prediction #${res.prediction_id} saved (${res.prediction_timeframe}).`);
       output.classList.remove('hidden');
       output.innerHTML = `
         <div class="validation-item"><b>Predicted Outcome</b><small>${escapeHtml(res.predicted_label)} (class ${res.predicted_class})</small></div>
+        <div class="validation-item"><b>Risk Level</b><small>${riskBadgeHtml(res.risk_level)}</small></div>
         <div class="validation-item"><b>Dropout Probability</b><small>${(res.dropout_probability * 100).toFixed(2)}% (${res.dropout_probability})</small></div>
         <div class="validation-item"><b>Graduate Probability</b><small>${(res.graduate_probability * 100).toFixed(2)}% (${res.graduate_probability})</small></div>
-        <div class="validation-item"><b>Model Used</b><small>${escapeHtml(res.model_used)}</small></div>
+        <div class="validation-item"><b>Model &amp; Version</b><small>${escapeHtml(res.model_used)} · ${escapeHtml(res.model_version)}</small></div>
+        <div class="validation-item"><b>Record ID</b><small>#${res.prediction_id}</small></div>
       `;
     } catch (err) {
       statusBox(status, err.message, true);
@@ -177,6 +256,81 @@ if (predictForm) {
     }
   });
 }
+
+function riskBadgeHtml(level) {
+  const norm = String(level || '').toLowerCase();
+  const cls = norm.includes('high') ? 'high' : (norm.includes('medium') ? 'medium' : 'low');
+  return `<span class="risk-badge ${cls}">${escapeHtml(level)}</span>`;
+}
+
+const historyState = { limit: 15, offset: 0, total: 0 };
+
+async function loadPredictionHistory() {
+  const status = $('#history-status');
+  const table = $('#history-table');
+  const empty = $('#history-empty');
+  const info = $('#history-page-info');
+  const prevBtn = $('#history-prev');
+  const nextBtn = $('#history-next');
+  if (!table) return;
+
+  status.classList.remove('hidden');
+  statusBox(status, 'Loading prediction history...');
+  empty.classList.add('hidden');
+
+  const params = new URLSearchParams({
+    limit: String(historyState.limit),
+    offset: String(historyState.offset)
+  });
+  const modelFilter = $('#history-model-filter')?.value;
+  const riskFilter = $('#history-risk-filter')?.value;
+  if (modelFilter) params.set('model_name', modelFilter);
+  if (riskFilter) params.set('risk_level', riskFilter);
+
+  try {
+    const data = await api(`/api/ml/predictions?${params.toString()}`);
+    status.classList.add('hidden');
+    historyState.total = data.total || 0;
+    const records = data.records || [];
+
+    if (!records.length) {
+      table.innerHTML = '';
+      empty.classList.remove('hidden');
+      info.textContent = 'Showing 0 records';
+      prevBtn.disabled = historyState.offset === 0;
+      nextBtn.disabled = true;
+      return;
+    }
+
+    table.innerHTML = `<thead><tr><th>Prediction ID</th><th>Model Name</th><th>Model Version</th><th>Predicted Result</th><th>Dropout Probability</th><th>Risk Level</th><th>Prediction Date</th></tr></thead><tbody>${records.map(r => `<tr><td>#${r.id}</td><td>${escapeHtml(r.model_name)}</td><td>${escapeHtml(r.model_version)}</td><td><b>${escapeHtml(r.predicted_label)}</b></td><td>${(Number(r.dropout_probability) * 100).toFixed(2)}%</td><td>${riskBadgeHtml(r.risk_level)}</td><td>${escapeHtml(new Date(r.created_at).toLocaleString())}</td></tr>`).join('')}</tbody>`;
+
+    const start = historyState.offset + 1;
+    const end = historyState.offset + records.length;
+    info.textContent = `Showing ${start}–${end} of ${historyState.total} records`;
+    prevBtn.disabled = historyState.offset <= 0;
+    nextBtn.disabled = end >= historyState.total;
+  } catch (err) {
+    table.innerHTML = '';
+    statusBox(status, err.message, true);
+    info.textContent = 'Showing 0 records';
+    prevBtn.disabled = true;
+    nextBtn.disabled = true;
+  }
+}
+
+$('#history-refresh')?.addEventListener('click', () => loadPredictionHistory());
+$('#history-model-filter')?.addEventListener('change', () => { historyState.offset = 0; loadPredictionHistory(); });
+$('#history-risk-filter')?.addEventListener('change', () => { historyState.offset = 0; loadPredictionHistory(); });
+$('#history-prev')?.addEventListener('click', () => {
+  historyState.offset = Math.max(0, historyState.offset - historyState.limit);
+  loadPredictionHistory();
+});
+$('#history-next')?.addEventListener('click', () => {
+  if (historyState.offset + historyState.limit < historyState.total) {
+    historyState.offset += historyState.limit;
+    loadPredictionHistory();
+  }
+});
 
 const refreshMetricsBtn = $('#refresh-metrics');
 if (refreshMetricsBtn) refreshMetricsBtn.addEventListener('click', loadMlMetrics);

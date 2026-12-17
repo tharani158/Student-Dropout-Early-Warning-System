@@ -148,39 +148,176 @@ class MLModelsTests(unittest.TestCase):
         self.assertEqual(client.get("/api/health").status_code, 200)
         html = client.get("/").text
         self.assertIn("page-prediction", html)
+        self.assertIn("page-history", html)
 
-        # Model info
-        models_resp = client.get("/api/ml/models")
-        self.assertEqual(models_resp.status_code, 200)
-        models_data = models_resp.json()
-        self.assertTrue(models_data["models"]["logistic_regression"]["available"])
-        self.assertTrue(models_data["models"]["knn"]["available"])
+        # Isolate API tests from live PostgreSQL using a temp SQLite DB
+        from ml.api import _db_session_dep
+        from ml.db import get_session_factory, init_db
+        from ml.db_service import sync_existing_artifacts_to_db
 
-        # Metrics & Plots
-        metrics_resp = client.get("/api/ml/metrics")
-        self.assertEqual(metrics_resp.status_code, 200)
-        metrics_data = metrics_resp.json()
-        self.assertIn("Logistic Regression", metrics_data["metrics"])
-        self.assertIn("KNN", metrics_data["metrics"])
-        self.assertEqual(client.get("/api/ml/plots/roc_curves.png").status_code, 200)
-        self.assertEqual(client.get("/api/ml/plots/not_a_plot.png").status_code, 404)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_db_url = f"sqlite:///{Path(tmpdir) / 'test_api.db'}"
+            init_db(test_db_url)
+            TestSession = get_session_factory(test_db_url)
+            with TestSession() as s:
+                sync_existing_artifacts_to_db(s)
 
-        # Valid prediction for both models
-        for model_name in ("logistic_regression", "knn"):
-            resp = client.post("/api/ml/predict", json={"model_name": model_name, **self.sample_record})
-            self.assertEqual(resp.status_code, 200)
-            body = resp.json()
-            self.assertEqual(body["model_used"], model_name)
-            self.assertIn(body["predicted_class"], (0, 1))
-            self.assertAlmostEqual(body["dropout_probability"] + body["graduate_probability"], 1.0, places=5)
+            def override_db():
+                s = TestSession()
+                try:
+                    yield s
+                finally:
+                    s.close()
 
-        # Invalid model name -> 422
-        bad_model = client.post("/api/ml/predict", json={"model_name": "svm", **self.sample_record})
-        self.assertEqual(bad_model.status_code, 422)
+            app.dependency_overrides[_db_session_dep] = override_db
+            try:
+                # Model info
+                models_resp = client.get("/api/ml/models")
+                self.assertEqual(models_resp.status_code, 200)
+                models_data = models_resp.json()
+                self.assertTrue(models_data["models"]["logistic_regression"]["available"])
+                self.assertTrue(models_data["models"]["knn"]["available"])
+                self.assertTrue(models_data["database_persistence"])
+                self.assertGreaterEqual(len(models_data["versions"]), 2)
 
-        # Out-of-range age -> 422
-        bad_age = dict(self.sample_record, age=5)
-        self.assertEqual(client.post("/api/ml/predict", json={"model_name": "knn", **bad_age}).status_code, 422)
+                # Metrics & Plots
+                metrics_resp = client.get("/api/ml/metrics")
+                self.assertEqual(metrics_resp.status_code, 200)
+                metrics_data = metrics_resp.json()
+                self.assertIn("Logistic Regression", metrics_data["metrics"])
+                self.assertIn("KNN", metrics_data["metrics"])
+                self.assertEqual(client.get("/api/ml/plots/roc_curves.png").status_code, 200)
+                self.assertEqual(client.get("/api/ml/plots/not_a_plot.png").status_code, 404)
+
+                # Valid prediction for both models + persistence + risk_level + model_version
+                created_ids = []
+                for model_name in ("logistic_regression", "knn"):
+                    resp = client.post("/api/ml/predict", json={"model_name": model_name, **self.sample_record})
+                    self.assertEqual(resp.status_code, 200)
+                    body = resp.json()
+                    self.assertEqual(body["model_used"], model_name)
+                    self.assertIn(body["predicted_class"], (0, 1))
+                    self.assertIn(body["risk_level"], ("Low Risk", "Medium Risk", "High Risk"))
+                    self.assertTrue(body["model_version"])
+                    self.assertAlmostEqual(body["dropout_probability"] + body["graduate_probability"], 1.0, places=5)
+                    created_ids.append(body["prediction_id"])
+
+                # Prediction history list, pagination, filters, and detail
+                hist_resp = client.get("/api/ml/predictions?limit=1&offset=0")
+                self.assertEqual(hist_resp.status_code, 200)
+                hist_data = hist_resp.json()
+                self.assertEqual(hist_data["total"], 2)
+                self.assertEqual(len(hist_data["records"]), 1)
+
+                knn_hist = client.get("/api/ml/predictions?model_name=knn").json()
+                self.assertEqual(knn_hist["total"], 1)
+                self.assertEqual(knn_hist["records"][0]["model_name"], "knn")
+
+                detail_resp = client.get(f"/api/ml/predictions/{created_ids[0]}")
+                self.assertEqual(detail_resp.status_code, 200)
+                self.assertEqual(detail_resp.json()["id"], created_ids[0])
+                self.assertIn("input_features", detail_resp.json())
+
+                self.assertEqual(client.get("/api/ml/predictions/999999").status_code, 404)
+
+                # Invalid model name -> 422
+                bad_model = client.post("/api/ml/predict", json={"model_name": "svm", **self.sample_record})
+                self.assertEqual(bad_model.status_code, 422)
+
+                # Out-of-range age -> 422
+                bad_age = dict(self.sample_record, age=5)
+                self.assertEqual(client.post("/api/ml/predict", json={"model_name": "knn", **bad_age}).status_code, 422)
+            finally:
+                app.dependency_overrides.pop(_db_session_dep, None)
+                TestSession.kw["bind"].dispose()
+
+    def test_risk_classification_boundaries(self):
+        from ml.predict import classify_risk_level
+
+        self.assertEqual(classify_risk_level(0.0), "Low Risk")
+        self.assertEqual(classify_risk_level(0.3499), "Low Risk")
+        self.assertEqual(classify_risk_level(0.35), "Medium Risk")
+        self.assertEqual(classify_risk_level(0.6499), "Medium Risk")
+        self.assertEqual(classify_risk_level(0.65), "High Risk")
+        self.assertEqual(classify_risk_level(1.0), "High Risk")
+        with self.assertRaises(ValueError):
+            classify_risk_level(-0.01)
+        with self.assertRaises(ValueError):
+            classify_risk_level(1.01)
+
+    def test_db_models_versioning_and_idempotent_sync(self):
+        from ml.db import get_database_url, get_session_factory, init_db
+        from ml.db_service import (
+            get_active_model_version,
+            list_model_versions,
+            register_model_version,
+            sync_existing_artifacts_to_db,
+        )
+
+        # Password with '@' must be safely URL-encoded
+        normalized = get_database_url("postgresql://user:p@ss@localhost:5432/eduguard")
+        self.assertIn("postgresql+psycopg://user:p%40ss@localhost:5432/eduguard", normalized)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_db_url = f"sqlite:///{Path(tmpdir) / 'test_orm.db'}"
+            init_db(test_db_url)
+            Session = get_session_factory(test_db_url)
+            try:
+                with Session() as session:
+                    first_sync = sync_existing_artifacts_to_db(session)
+                    second_sync = sync_existing_artifacts_to_db(session)
+                    self.assertEqual(first_sync["synced_models"], 2)
+                    self.assertEqual(first_sync["synced_evaluations"], 2)
+                    self.assertEqual(second_sync["synced_models"], 0)
+                    self.assertEqual(second_sync["synced_evaluations"], 0)
+
+                    # Registering a new LR version deactivates the previous active LR version
+                    new_mv = register_model_version(
+                        session,
+                        version_tag="lr-uci-test-v2",
+                        model_name="logistic_regression",
+                        artifact_path="models/versions/lr-uci-test-v2.joblib",
+                        hyperparameters={"classifier__C": 1.0},
+                        cv_roc_auc=0.91,
+                        train_rows=2904,
+                        activate=True,
+                    )
+                    active_lr = get_active_model_version(session, "logistic_regression")
+                    self.assertIsNotNone(active_lr)
+                    self.assertEqual(active_lr.version_tag, new_mv.version_tag)
+                    lr_versions = list_model_versions(session, model_name="logistic_regression")
+                    self.assertEqual(len(lr_versions), 2)
+                    self.assertEqual(sum(1 for v in lr_versions if v.is_active), 1)
+            finally:
+                Session.kw["bind"].dispose()
+
+    def test_training_endpoint_auth_and_concurrency_lock(self):
+        import os
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from main import app
+        from ml import api as ml_api
+
+        client = TestClient(app)
+
+        # Auth check when ML_ADMIN_TOKEN is configured
+        with patch.dict(os.environ, {"ML_ADMIN_TOKEN": "secret-eval-token"}):
+            unauth = client.post("/api/ml/train")
+            self.assertEqual(unauth.status_code, 401)
+            wrong = client.post("/api/ml/train", headers={"X-Admin-Token": "wrong"})
+            self.assertEqual(wrong.status_code, 401)
+
+            # Concurrency lock returns 409 when lock is held
+            ml_api._training_lock.acquire()
+            try:
+                conflict = client.post("/api/ml/train", headers={"X-Admin-Token": "secret-eval-token"})
+                self.assertEqual(conflict.status_code, 409)
+            finally:
+                ml_api._training_lock.release()
+
+        status_resp = client.get("/api/ml/train/status")
+        self.assertEqual(status_resp.status_code, 200)
+        self.assertIn("status", status_resp.json())
 
 
 if __name__ == "__main__":

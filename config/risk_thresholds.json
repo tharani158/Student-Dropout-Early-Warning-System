@@ -1,0 +1,14 @@
+{
+  "policy_status": "provisional",
+  "validated": false,
+  "description": "Provisional dropout probability risk-band thresholds coordinated with Member 4 analytics risk_level labels ('Low Risk', 'Medium Risk', 'High Risk'). Not scientifically validated for clinical or institutional intervention without local calibration.",
+  "thresholds": {
+    "low_risk_max_exclusive": 0.35,
+    "medium_risk_max_exclusive": 0.65
+  },
+  "labels": {
+    "low": "Low Risk",
+    "medium": "Medium Risk",
+    "high": "High Risk"
+  }
+}

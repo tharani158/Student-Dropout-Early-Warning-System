@@ -6,7 +6,7 @@
 </head>
 <body>
   <aside class="sidebar"><div class="brand"><span class="brand-icon">E</span><div><b>EduGuard</b><small>EARLY WARNING SYSTEM</small></div></div>
-    <p class="nav-title">WORKSPACE</p><a class="nav active" href="#management" data-page="management">▦ &nbsp; Dataset management</a><a class="nav" href="#validation" data-page="validation">◌ &nbsp; Validation results</a><a class="nav" href="#integration" data-page="integration">⇄ &nbsp; Integration status</a><a class="nav" href="#prediction" data-page="prediction">◈ &nbsp; Dropout prediction</a><a class="nav" href="/analytics">◉ &nbsp; Analytics &amp; reports</a>
+    <p class="nav-title">WORKSPACE</p><a class="nav active" href="#management" data-page="management">▦ &nbsp; Dataset management</a><a class="nav" href="#validation" data-page="validation">◌ &nbsp; Validation results</a><a class="nav" href="#integration" data-page="integration">⇄ &nbsp; Integration status</a><a class="nav" href="#prediction" data-page="prediction">◈ &nbsp; Dropout prediction</a><a class="nav" href="#history" data-page="history">☰ &nbsp; Prediction history</a><a class="nav" href="/analytics">◉ &nbsp; Analytics &amp; reports</a>
     <div class="profile"><div class="avatar">TS</div><div><b>Tharaniyan S.</b><small>Member 2 · Data pipeline</small></div></div>
   </aside>
   <main><header><div><p class="eyebrow">DATA WORKSPACE / MEMBER 2</p><h1>Dataset management</h1><p class="subtitle">Upload, inspect and prepare student datasets for machine learning.</p></div><span class="api-pill"><i></i> API connected</span></header>
@@ -42,6 +42,26 @@
         <div class="section-heading"><div><p class="eyebrow">MODEL EVALUATION</p><h2>Logistic Regression vs KNN comparison</h2><p>Held-out UCI binary test set (n = 726; Dropout = 284, Graduate = 442). Loaded live from backend.</p></div><button class="button secondary" id="refresh-metrics">↻ &nbsp; Refresh metrics</button></div>
         <div class="table-wrap"><table id="ml-comparison-table"><thead></thead><tbody></tbody></table></div>
         <div id="ml-plots-grid" class="plots-grid"></div>
+      </section>
+    </div>
+    <div class="page" id="page-history">
+      <section class="panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">MEMBER 3 · POSTGRESQL PERSISTENCE</p><h2>Prediction history</h2><p>Saved student dropout predictions with model version and provisional risk band.</p></div>
+          <button class="button secondary" id="history-refresh">↻ &nbsp; Refresh</button>
+        </div>
+        <div class="history-controls">
+          <label>Model<select id="history-model-filter"><option value="">All models</option><option value="logistic_regression">Logistic Regression</option><option value="knn">KNN</option></select></label>
+          <label>Risk level<select id="history-risk-filter"><option value="">All risk levels</option><option value="Low Risk">Low Risk</option><option value="Medium Risk">Medium Risk</option><option value="High Risk">High Risk</option></select></label>
+        </div>
+        <div id="history-status" class="status hidden"></div>
+        <div class="table-wrap"><table id="history-table"><thead></thead><tbody></tbody></table></div>
+        <div id="history-empty" class="empty hidden">No prediction records found.</div>
+        <div class="pagination-bar" id="history-pagination">
+          <button class="button secondary" id="history-prev" disabled>← Previous</button>
+          <span id="history-page-info">Showing 0 records</span>
+          <button class="button secondary" id="history-next" disabled>Next →</button>
+        </div>
       </section>
     </div>
     <footer>EduGuard · Student Dropout Early-Warning System <span>Dataset module · Member 2</span></footer>

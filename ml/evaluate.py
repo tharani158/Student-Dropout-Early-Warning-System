@@ -171,6 +171,7 @@ def evaluate_models(
     exp_dir: Path = DEFAULT_UCI_EXP_DIR,
     models_dir: Path = DEFAULT_MODELS_DIR,
     results_dir: Path = DEFAULT_RESULTS_DIR,
+    persist_to_db: bool = True,
 ) -> dict[str, Any]:
     """Evaluate saved Logistic Regression and KNN pipelines on the identical held-out test set."""
     X_test, y_test = load_test_data(exp_dir)
@@ -240,6 +241,28 @@ def evaluate_models(
         "training_metadata": training_meta,
     }
     (results_dir / "reproducibility_info.json").write_text(json.dumps(reproducibility, indent=2), encoding="utf-8")
+
+    if persist_to_db:
+        try:
+            from ml.db import check_db_connection, get_session_factory, init_db
+            from ml.db_service import get_active_model_version, save_evaluation_result
+
+            if check_db_connection()["connected"]:
+                init_db()
+                Session = get_session_factory()
+                with Session() as session:
+                    for canonical, display in (("logistic_regression", "Logistic Regression"), ("knn", "KNN")):
+                        mv = get_active_model_version(session, canonical)
+                        if mv is not None and display in all_metrics:
+                            save_evaluation_result(
+                                session,
+                                model_version_id=mv.id,
+                                metrics=all_metrics[display],
+                                test_rows=int(len(X_test)),
+                            )
+        except Exception:
+            pass
+
     return all_metrics
 
 

@@ -157,9 +157,12 @@ Each `.joblib` file contains both the fitted `ColumnTransformer` preprocessor an
 ---
 
 ## 18. Backend API Usage & Sample Requests/Responses
-- `GET /api/ml/models` — Model availability and tuned hyperparameters.
-- `GET /api/ml/metrics` — Held-out metrics, confusion matrices, and plot URLs.
-- `POST /api/ml/predict` — Live student prediction.
+- `GET /api/ml/models` — Active model versions, hyperparameters, and version history from PostgreSQL.
+- `GET /api/ml/metrics` — Persisted evaluation metrics from PostgreSQL (or JSON fallback), confusion matrices, and plot URLs.
+- `POST /api/ml/predict` — Live student prediction returning `prediction_id`, `model_version`, `predicted_class`, `predicted_label`, `dropout_probability`, `graduate_probability`, and provisional `risk_level` (`Low Risk` / `Medium Risk` / `High Risk`), persisted to PostgreSQL.
+- `GET /api/ml/predictions` — Paginated prediction history (`limit`, `offset`, `model_name`, `risk_level`).
+- `GET /api/ml/predictions/{prediction_id}` — Single prediction record detail.
+- `POST /api/ml/train` & `GET /api/ml/train/status` — Controlled background retraining with concurrency lock (`409 Conflict` if already running) and optional `X-Admin-Token`.
 - `GET /api/ml/plots/{filename}` — Evaluation charts (`roc_curves.png`, `precision_recall_curves.png`, `confusion_matrices.png`, `model_comparison.png`).
 
 Sample `POST /api/ml/predict` request:
@@ -190,7 +193,7 @@ Verified with `python -m unittest discover -s tests -v`:
 1. **Temporal timestamp of `financial_stress_flag`:** UCI documentation does not specify the exact intra-year update date for `Debtor` and `Tuition fees up to date`; assumed available by End of Year 1.
 2. **Threshold tuning:** Default 0.50 threshold gives 74.65% recall for Logistic Regression; lowering the decision threshold on validation folds could increase recall if the university prefers fewer missed dropouts over fewer false alarms.
 3. **`parental_education` encoding:** Uses `max()` of non-monotonic UCI codes in `feature_mapping.json`; treated as nominal categorical in our pipeline, but mapping raw codes to true ISCED education levels would be cleaner in future work.
-4. **No database persistence:** The repository has no PostgreSQL/SQL database; predictions are stateless and not stored in a database.
+4. **Provisional risk thresholds:** `Low Risk` (`< 0.35`), `Medium Risk` (`0.35` to `< 0.65`), and `High Risk` (`>= 0.65`) are provisional operational bands coordinated with Member 4, not scientifically calibrated thresholds.
 
 ---
 
